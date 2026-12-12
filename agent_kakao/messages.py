@@ -90,6 +90,40 @@ def same_text(shown, full):
     return shown == full or (truncated(shown) and full.startswith(shown[:-3].rstrip()))
 
 
+ISO_DAY_RE = re.compile(r"(\d{4})[-./](\d{1,2})[-./](\d{1,2})")
+
+
+def _day(text):
+    """(year, month, day) from `2026년 12월 13일` or `2026-12-13`, or None."""
+    m = (DAY_RE.search(text) or ISO_DAY_RE.fullmatch(text.strip())) if isinstance(text, str) else None
+    return (int(m[1]), int(m[2]), int(m[3])) if m else None
+
+
+def find_messages(messages, text, sender=None, date=None, time=None):
+    """Indexes of the messages a reply or a reaction can mean: the ones whose text is `text` (same_text, so a long
+    message KakaoTalk cut still matches its full text), or, when none is, the ones whose text contains it. sender,
+    date (`2026년 12월 13일` or `2026-12-13`) and time (`오후 2:01` or `14:01`) narrow them; a message that lacks the
+    value a filter asks for never matches (a room copied without its date line, say). Raises ValueError for a date
+    or time that cannot be read."""
+    want = _lines(text)
+    if not want:
+        return []
+    day, minute = None, None
+    if date is not None and (day := _day(date)) is None:
+        raise ValueError(f"date must look like 2026-12-13 or 2026년 12월 13일, not {date!r}")
+    if time is not None and (minute := _minutes(time)) is None:
+        raise ValueError(f"time must look like 오후 2:01 or 14:01, not {time!r}")
+    name = " ".join(sender.split()) if sender is not None else None
+
+    def fits(m):
+        return ((name is None or " ".join(m["sender"].split()) == name)
+                and (day is None or _day(m.get("date", "")) == day)
+                and (minute is None or _minutes(m.get("time", "")) == minute))
+    pool = [i for i, m in enumerate(messages) if fits(m)]
+    exact = [i for i in pool if same_text(messages[i]["text"], text)]
+    return exact or [i for i in pool if want.casefold() in _lines(messages[i]["text"]).casefold()]
+
+
 def _minutes(clock):
     m = CLOCK_RE.fullmatch(clock.strip()) if isinstance(clock, str) else None
     if not m:

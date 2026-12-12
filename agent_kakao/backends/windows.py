@@ -1539,6 +1539,15 @@ class Win32:
     # to Win32 (owner-drawn lists, no text). Not implemented yet.
     member_list_supported = False  # Bridge checks this before opening the room
 
+    # Replying to a message and reacting to one go through the message's own menu, which is only driven on macOS.
+    REACTIONS = ()
+
+    def reply_text(self, hwnd, target, text):
+        raise KakaoError("reply_unsupported", "replying to a message works on macOS only for now; nothing was sent")
+
+    def react(self, hwnd, target, kind):
+        raise KakaoError("react_unsupported", "reactions work on macOS only for now; nothing was changed")
+
     def member_list(self, hwnd):
         raise KakaoError("member_list_unsupported", "the member list is read on macOS only for now")
 

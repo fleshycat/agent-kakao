@@ -13,7 +13,7 @@ import unicodedata
 from . import ax, macboard, macinput
 from .ax import AXFailure
 from ..errors import KakaoError
-from ..messages import DATE_RE, MSG_RE, same_text, truncated
+from ..messages import DATE_RE, MSG_RE, parse, same_text, truncated
 
 BUNDLE = "com.kakao.KakaoTalkMac"
 TEAM_ID = "L75WVXX68A"
@@ -30,6 +30,17 @@ GAP, EDITED, BANNER, PROFILE, PHOTO = "지난 대화 보기", "수정됨", "메�
 FILE_GROUP, FILE_PREFIX = "파일", "파일: "  # a file bubble's group description, and how a transcript shows a file
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SEND, EDIT, CLOSE = "전송", "수정", "닫기"
+# Reply mode (the message menu's 답장): a static text `<name>에게 답장` above the input, a description-named 닫기 and a
+# read-only text area straight under the window that previews the quoted message. 전송 stays.
+REPLY, REPLY_HEADER_RE = "답장", re.compile(r".+에게 답장")
+# Reactions (공감): the message menu's 리액션 opens a picker popover under the row's cell, whose 기본 section holds one
+# button per kind, named by its description. A message with reactions gains two untitled buttons under the body: add
+# a reaction, and who reacted (a popover: 리액션, one image per kind, `N명`, then the people, yours with a `badge me`
+# image). The reaction chips themselves are drawn, not in AX.
+REACTION, PICKER_SECTION, WHO_TITLE, ME_BADGE = "리액션", "기본", "리액션", "badge me"
+REACTION_KINDS = {"heart": "사랑", "like": "엄지척", "check": "체크", "smile": "웃음", "wow": "놀라움", "sad": "슬픔"}
+PEOPLE_RE = re.compile(r"(\d+)명")
+CHIP_DX = 20  # the last chip's middle lies this far left of the add button (a one-digit chip is about 37 wide)
 EVERYONE, ONLY_ME = "모두에게서 삭제", "나에게서만 삭제"
 OWN_CHAT_PREFIX = "나와의 채팅, "
 TIME_RE = re.compile(r"((?:오전|오후|AM|PM)\s*\d{1,2}:\d{2})(?:,.*)?", re.S)  # "오전 9:03, 안읽음 1" -> "오전 9:03"
@@ -77,6 +88,7 @@ REPLY_DY_PROFILE, REPLY_DY_PLAIN = 60, 30
 MODAL_SUBROLES = frozenset({"AXDialog", "AXSystemDialog"})
 LIST_MENU_WAIT_S = 2.0
 MENU_WAIT_S, MODE_WAIT_S, OPEN_WAIT_S, GAP_WAIT_S = 1.5, 2.0, 3.0, 5.0
+PICKER_WAIT_S = 4.0  # a reaction popover came up about a second after its press
 HISTORY_MAX_ROUNDS, HISTORY_BUDGET_S = 400, 180.0
 UNSUPPORTED = "not available on macOS yet"
 
@@ -312,7 +324,7 @@ def _guard_line(line):
     return GUARD + line if MSG_RE.match(stripped) or DATE_RE.match(stripped) else line
 
 
-def build_transcript(rows, sources=None, clocks=None, replies=None):
+def build_transcript(rows, sources=None, clocks=None, replies=None, owners=None):
     """(text, skipped) in the line format messages.parse reads. Only the last message of a minute carries the time,
     so a time-less message takes the time of the next timed message of the same sender, side and day. One with no
     such message (a deleted placeholder, say) takes the latest time before it that day; with none it is skipped,
@@ -321,7 +333,7 @@ def build_transcript(rows, sources=None, clocks=None, replies=None):
     sender_source, in transcript order; one given as clocks gets where its time came from: own, next (the next
     timed message of its run: it was sent no later) or previous (an earlier time: it may be later than that); one
     given as replies gets None for a plain message and {"quote": text or None, "quote_box": [x, y, w, h] or None}
-    for a reply (see parse_cell)."""
+    for a reply (see parse_cell); one given as owners gets the row each emitted message came from."""
     lines, pending, last, skipped = [], [], None, 0
     assign_senders(rows)
 
@@ -337,6 +349,8 @@ def build_transcript(rows, sources=None, clocks=None, replies=None):
             sources.append(source)
         if clocks is not None:
             clocks.append(how)
+        if owners is not None:
+            owners.append(m)
         if replies is not None:
             box = m.get("quote_box")
             replies.append({"quote": m.get("quote"), "quote_box": list(box) if box else None}
@@ -408,7 +422,7 @@ def _scan(window):
     A text area counts as an input only inside a scroll area: edit mode adds a second, read-only text area straight
     under the window that previews the original message. A button's name is its title, or its description when it
     has no title, which is how the edit banner's 닫기 is labelled."""
-    found = {"tables": [], "areas": [], "buttons": {}, "described": {}, "texts": [], "checkboxes": []}
+    found = {"tables": [], "areas": [], "previews": [], "buttons": {}, "described": {}, "texts": [], "checkboxes": []}
     stack, seen = [(0, window, None)], 0
     while stack and seen < MAX_NODES:
         depth, el, parent_role = stack.pop()
@@ -423,6 +437,8 @@ def _scan(window):
             if role == "AXTextArea":
                 if parent_role == "AXScrollArea":
                     found["areas"].append(el)
+                elif depth == 1:
+                    found["previews"].append(el)  # edit and reply mode: the message being edited or quoted
             elif role == "AXButton" and _str(el, "AXSubrole") != "AXCloseButton":
                 title = _str(el, "AXTitle")
                 name = title or _str(el, "AXDescription")
@@ -448,8 +464,13 @@ def _parts(window):
     # The edit banner is structural: its text with the 수정 button and the description-named 닫기 that come with
     # it, so a room titled 메시지 수정 in the header is not taken for it.
     banner = BANNER in found["texts"] and bool(buttons.get(EDIT)) and bool(found["described"].get(CLOSE))
+    # Reply mode is structural too: its header text with the 전송 button, the description-named 닫기 and the preview
+    # of the quoted message, so a room or a person called `…에게 답장` in the header is not taken for it.
+    headers = [t for t in found["texts"] if isinstance(t, str) and REPLY_HEADER_RE.fullmatch(t.strip())]
+    replying = (not banner and bool(headers) and bool(buttons.get(SEND)) and bool(found["described"].get(CLOSE))
+                and bool(found["previews"]))
     return {"table": found["tables"][0], "input": found["areas"][0], "buttons": buttons, "banner": banner,
-            "close": found["described"].get(CLOSE, [])}
+            "close": found["described"].get(CLOSE, []), "replying": replying, "previews": found["previews"]}
 
 
 def _inputs(table, areas):
@@ -892,6 +913,9 @@ class MacOS:
         buttons = parts["buttons"]
         if parts["banner"] or (buttons.get(EDIT) and not buttons.get(SEND)):
             raise KakaoError("input_not_empty", "the window is editing a message; it is never typed over")
+        if parts["replying"]:
+            raise KakaoError("input_not_empty", "the window is replying to a message; a send would go out as that "
+                             "reply, so nothing is typed. Close the reply bar in KakaoTalk")
         if self._value(parts["input"]):
             raise KakaoError("input_not_empty", "the input box holds a draft; it is never overwritten")
 
@@ -956,7 +980,7 @@ class MacOS:
 
             def ready():
                 now = self._chat(hwnd)
-                if now["banner"] or self._value(box) != text:
+                if now["banner"] or now["replying"] or self._value(box) != text:
                     raise KakaoError("input_not_empty", "the input box changed while waiting; nothing was sent")
                 return self._one_enabled(now["buttons"], SEND)
             # The button turns enabled a moment after the value is set, so wait for it rather than look once.
@@ -971,6 +995,305 @@ class MacOS:
                 raise KakaoError("control_not_found", f"the chat window did not answer ({e}); nothing was sent") from e
             raise
         _quiet(button.perform, "AXPress")
+
+    # --- replying to one message, anywhere in the loaded rows ---
+
+    def _message_row(self, hwnd, target, what):
+        """The row of the message Bridge picked: target is its date, sender and text, and it is the nth of `of` loaded
+        messages with exactly those (times are left out: a hovered row reads another one, #53). The count must be
+        the same now, so a chat that changed since Bridge read it raises bubble_mismatch instead of hitting a
+        neighbour. The row must have an element a menu can open on."""
+        parts = self._chat(hwnd)
+        self._guard_input(parts)
+        rows = self._rows(hwnd.element, parts["table"])
+        owners = []
+        messages = parse(build_transcript(rows, owners=owners)[0])
+        if len(messages) != len(owners):
+            raise KakaoError("bubble_mismatch", f"the chat could not be read row by row; nothing {what}")
+        same = [row for m, row in zip(messages, owners)
+                if (m["sender"], m["date"]) == (target["sender"], target["date"]) and same_text(m["text"], target["text"])]
+        if len(same) != target["of"] or not 1 <= target["nth"] <= len(same):
+            raise KakaoError("bubble_mismatch", f"the chat changed since it was read; nothing {what}. Read it again")
+        row = same[target["nth"] - 1]
+        if row.get("el") is None:
+            raise KakaoError("bubble_not_found", f"this message has nothing a menu opens on; nothing {what}")
+        return parts, row
+
+    def _shown_row(self, hwnd, target, what):
+        """(parts, row) of the target message, scrolled into the viewport first when it lies outside (a menu does not
+        open on a row outside it) and found again."""
+        parts, row = self._message_row(hwnd, target, what)
+        area = _get(parts["table"], "AXParent")
+        view, frame = (_frame(area) if hasattr(area, "attr") else None), _frame(row["el"])
+        if view and frame and not view[1] <= frame[1] + frame[3] / 2 <= view[1] + view[3]:
+            self._scroll_into_view(parts["table"], row["cell"] if row.get("cell") is not None else row["el"])
+            parts, row = self._message_row(hwnd, target, what)
+        return parts, row
+
+    def _same_row(self, hwnd, target, row, what):
+        try:
+            _, now = self._message_row(hwnd, target, what)
+            return now["el"] == row["el"] and _norm(now["body"]) == _norm(row["body"])
+        except (KakaoError, AXFailure):
+            return False
+
+    def _message_menu(self, hwnd, target, title, unavailable, what, fronts):
+        """(row, enabled menu item titled `title`) on the target message, its menu left open. When the menu does not
+        open, the window may be covered or not settled: KakaoTalk is brought to the front with this chat raised and
+        the menu is tried once more; the app that had the front is appended to fronts, for the caller to give it
+        back when done. Right before returning, the same element must still be the target and say the same, else the
+        menu is cancelled."""
+        parts, row = self._shown_row(hwnd, target, what)
+        menu = self._menu(row["el"], required=False)
+        if menu is None:
+            fronts.append(self.front_pid())
+            self._activate(self._app(), hwnd, what)
+            parts, row = self._shown_row(hwnd, target, what)
+            menu = self._menu(row["el"])
+        item = self._item(menu, title, unavailable)
+        if not self._same_row(hwnd, target, row, what):
+            self._cancel(menu)
+            raise KakaoError("bubble_mismatch", f"the chat changed while the menu was open; nothing {what}")
+        return row, item
+
+    def _reply_mode(self, hwnd, body):
+        """The window's parts once it is in reply mode and previews this very message, else None after the wait. A
+        long message is previewed cut, so the preview has to be the start of the body's first line or the other way
+        round."""
+        first = _norm(body).strip().split("\n")[0].strip()
+
+        def shown():
+            parts = self._chat(hwnd)
+            if not parts["replying"] or len(parts["previews"]) != 1 or self._value(parts["input"]):
+                return None
+            preview = self._value(parts["previews"][0]).strip().split("\n")[0].strip().rstrip("…").rstrip()
+            cut = first[:-3].rstrip() if first.endswith("...") else first
+            return parts if preview and (cut.startswith(preview) or preview.startswith(cut)) else None
+        return self._wait(shown)
+
+    def _leave_reply(self, hwnd, ours):
+        """Leave reply mode with 닫기, only while it shows and exactly one 닫기 is there, then empty the box when it
+        still holds text this call put there. A reply bar left behind would turn the next send into a reply."""
+        try:
+            parts = self._chat(hwnd)
+            if parts["replying"] and len(parts["close"]) == 1:
+                _quiet(parts["close"][0].perform, "AXPress")
+                self.sleep(0.2)
+                parts = self._chat(hwnd)
+            if self._value(parts["input"]) in ours:
+                _quiet(parts["input"].set, "AXValue", "")
+        except (KakaoError, AXFailure):
+            pass
+
+    @_ax_errors
+    def reply_text(self, hwnd, target, text):
+        """Send text as a reply (인용 답장) to the target message (see _message_row). The message menu's 답장 only
+        opens the reply bar, which 닫기 undoes; the irreversible step is 전송, pressed only while the bar still
+        previews the target and the box holds exactly the text. Every failure before it leaves reply mode again and
+        raises; after it nothing raises, as in send_text."""
+        self._encodable(text)
+        fronts = []
+        try:
+            return self._reply(hwnd, target, text, fronts)
+        finally:
+            for front in fronts[:1]:
+                self._give_front(front, self._app())
+
+    def _reply(self, hwnd, target, text, fronts):
+        row, item = self._message_menu(hwnd, target, REPLY, "reply_unavailable", "was sent", fronts)
+        _quiet(item.perform, "AXPress")
+        parts = self._reply_mode(hwnd, row["body"])
+        if parts is None:
+            self._leave_reply(hwnd, ())
+            raise KakaoError("reply_unverified", "the reply bar did not show the message to reply to; nothing was sent")
+        box, placed = parts["input"], (text,)
+        try:
+            try:
+                box.set("AXValue", text)
+            except AXFailure:
+                pass  # judged by the read-back
+            placed = (text, self._value(box))
+            if placed[1] != text:
+                raise KakaoError("paste_mismatch", "the input box did not match the text; nothing was sent")
+
+            def ready():
+                now = self._chat(hwnd)
+                if not now["replying"] or self._value(box) != text:
+                    raise KakaoError("input_not_empty", "the reply bar or the input box changed while waiting; "
+                                     "nothing was sent")
+                return self._one_enabled(now["buttons"], SEND)
+            button = self._wait(ready, stop=(KakaoError,))
+            if button is None:
+                raise KakaoError("control_not_found", "the 전송 button is missing or disabled; nothing was sent")
+            if not self._chat(hwnd)["replying"]:
+                raise KakaoError("input_not_empty", "the reply bar closed before the press; nothing was sent")
+            self._still_ours(box, text, "was sent")
+        except (KakaoError, AXFailure) as e:
+            self._leave_reply(hwnd, placed)
+            if isinstance(e, AXFailure):
+                raise KakaoError("control_not_found", f"the chat window did not answer ({e}); nothing was sent") from e
+            raise
+        _quiet(button.perform, "AXPress")
+
+    # --- reactions (공감) ---
+
+    REACTIONS = tuple(REACTION_KINDS)
+
+    def _row_popover(self, hwnd, row):
+        """The popover open under this row's cell, or None. It is looked for through the whole table and then tied
+        to the cell by its parent: read through the cell's own children it can turn up late."""
+        try:
+            popover, _ = self._popover(self._chat(hwnd, act=False)["table"])
+            return popover if popover is not None and _get(popover, "AXParent") == row["cell"] else None
+        except (KakaoError, AXFailure):
+            return None
+
+    def _close_popovers(self, hwnd):
+        """Cancel a popover left open in the message list (a picker that came up late, or under another row)."""
+        try:
+            popover, _ = self._popover(self._chat(hwnd, act=False)["table"])
+            if popover is not None:
+                _quiet(popover.perform, "AXCancel")
+        except (KakaoError, AXFailure):
+            pass
+
+    @staticmethod
+    def _reaction_buttons(row):
+        """The (add, who) buttons a message with reactions shows under its body, or None: exactly two untitled,
+        undescribed buttons straight under the cell that start below the body's bottom (a hovered row's quick-action
+        buttons sit beside the body, and a profile button has a description)."""
+        body = _frame(row["el"])
+        if not body:
+            return None
+        found = [k for k in _kids(row["cell"]) if _str(k, "AXRole") == "AXButton" and not _str(k, "AXTitle")
+                 and not _str(k, "AXDescription") and (_frame(k) or (0, 0))[1] >= body[1] + body[3]]
+        found.sort(key=lambda k: _frame(k)[0])
+        return tuple(found) if len(found) == 2 else None
+
+    def _who(self, hwnd, row):
+        """Who reacted to the row's message, read from the popover its second button opens and closed again:
+        {"kinds": n, "people": n, "me": bool}; {"kinds": 0, "people": 0, "me": False} when the message has no
+        reaction buttons; None when the popover does not come up or does not read as expected. people is the count
+        of the kind the popover shows first."""
+        buttons = self._reaction_buttons(row)
+        if buttons is None:
+            return {"kinds": 0, "people": 0, "me": False}
+        _quiet(buttons[1].perform, "AXPress")
+        popover = self._wait(lambda: self._row_popover(hwnd, row), limit=PICKER_WAIT_S)
+        if popover is None:
+            self._close_popovers(hwnd)
+            return None
+        try:
+            self.sleep(0.3)  # the list fills in a moment after the popover shows
+            els = list(_walk(popover, 0, 8))
+            texts = [_str(e, "AXValue") for e in els if _str(e, "AXRole") == "AXStaticText"]
+            counts = [int(m[1]) for t in texts if t and (m := PEOPLE_RE.fullmatch(t.strip()))]
+            if WHO_TITLE not in texts or len(counts) != 1:
+                return None
+            kinds = sum(1 for e in els if _str(e, "AXRole") == "AXImage" and _str(_get(e, "AXParent"), "AXRole") == "AXGroup")
+            return {"kinds": kinds, "people": counts[0],
+                    "me": any(_str(e, "AXRole") == "AXImage" and _str(e, "AXDescription") == ME_BADGE for e in els)}
+        finally:
+            _quiet(popover.perform, "AXCancel")
+            self._wait(lambda: self._row_popover(hwnd, row) is None)
+
+    @_ax_errors
+    def react(self, hwnd, target, kind):
+        """Put the reaction `kind` (a key of REACTION_KINDS) on the target message (see _message_row), or with kind
+        None take yours off. Returns {"verified": bool}, from the message's who-reacted list.
+        Adding is AX only: the menu's 리액션, then the picker's button for that kind. Picking a kind you already put
+        there changes nothing; another kind is added beside it where KakaoTalk allows several.
+        Removing is a real click on the reaction chip, which is drawn and not in AX, so it is done only when the list
+        shows one kind with one person, you: then the one chip is yours and sits just left of the add button.
+        Anything else raises react_remove_unavailable, because a click on someone else's chip would add a reaction."""
+        if kind is not None and kind not in REACTION_KINDS:
+            raise KakaoError("invalid_args", f"the reaction must be one of {', '.join(REACTION_KINDS)}")
+        fronts = []
+        try:
+            return self._react_add(hwnd, target, kind, fronts) if kind else self._react_remove(hwnd, target, fronts)
+        finally:
+            for front in fronts[:1]:
+                self._give_front(front, self._app())
+
+    def _react_add(self, hwnd, target, kind, fronts):
+        row, item = self._message_menu(hwnd, target, REACTION, "react_unavailable", "was changed", fronts)
+        _quiet(item.perform, "AXPress")
+        popover = self._wait(lambda: self._row_popover(hwnd, row), limit=PICKER_WAIT_S)
+        if popover is None:
+            self._close_popovers(hwnd)
+            raise KakaoError("react_unavailable", "the reaction picker did not appear; nothing was changed")
+        try:
+            sections = [e for e in _walk(popover, 0, 8) if _str(e, "AXSubrole") == "AXSectionList"
+                        and _str(e, "AXDescription") == PICKER_SECTION]
+            wanted = [b for sec in sections[:1] for g in _kids(sec) for b in _kids(g)
+                      if _str(b, "AXRole") == "AXButton" and _str(b, "AXDescription") == REACTION_KINDS[kind]]
+            # Later cells repeat a name (several hearts are all 사랑); the kind meant is the first one.
+            if len(sections) != 1 or not wanted:
+                raise KakaoError("react_unavailable", f"the reaction picker offers no {REACTION_KINDS[kind]}; nothing "
+                                 "was changed")
+            if not self._same_row(hwnd, target, row, "was changed"):
+                raise KakaoError("bubble_mismatch", "the chat changed while the picker was open; nothing was changed")
+        except (KakaoError, AXFailure) as e:
+            _quiet(popover.perform, "AXCancel")
+            if isinstance(e, AXFailure):
+                raise KakaoError("control_not_found", f"the chat window did not answer ({e}); nothing was changed") from e
+            raise
+        _quiet(wanted[0].perform, "AXPress")
+        try:
+            self._wait(lambda: self._row_popover(hwnd, row) is None)
+            late = self._row_popover(hwnd, row)
+            if late is not None:
+                _quiet(late.perform, "AXCancel")
+            self.sleep(0.3)
+            _, now = self._message_row(hwnd, target, "was changed")
+            who = self._who(hwnd, now)
+        except (KakaoError, AXFailure):
+            who = None
+        return {"verified": bool(who and who["me"])}
+
+    def _react_remove(self, hwnd, target, fronts):
+        parts, row = self._shown_row(hwnd, target, "was changed")
+        who = self._who(hwnd, row)
+        if who is None:
+            raise KakaoError("react_remove_unavailable", "who reacted to this message could not be read; nothing was "
+                             "changed")
+        if not who["me"]:
+            raise KakaoError("react_not_found", "you have no reaction on this message (among the first kind's "
+                             "people); nothing was changed")
+        if who["kinds"] != 1 or who["people"] != 1:
+            raise KakaoError("react_remove_unavailable", "other people or several kinds of reactions are on this "
+                             "message, so your chip cannot be told apart; take it off in KakaoTalk. Nothing was changed")
+        parts, row = self._shown_row(hwnd, target, "was changed")
+        buttons = self._reaction_buttons(row)
+        add, cell = (_frame(buttons[0]) if buttons else None), _frame(row["cell"])
+        if not add or not cell or not cell[2] or not cell[3]:
+            raise KakaoError("control_not_found", "the reaction chip could not be placed; nothing was changed")
+        where = ((add[0] - CHIP_DX - cell[0]) / cell[2], (add[1] + add[3] / 2 - cell[1]) / cell[3])
+        if not (0 < where[0] < 1 and 0 < where[1] < 1):
+            raise KakaoError("control_not_found", "the reaction chip lies outside its row; nothing was changed")
+        if not self._same_row(hwnd, target, row, "was changed") or self._reaction_buttons(row) is None:
+            raise KakaoError("bubble_mismatch", "the chat changed before the click; nothing was changed")
+        app = self._app()
+        fronts.append(self.front_pid())
+        for attempt in range(2):
+            # Nothing slow between coming to the front and the click: another app may take the front straight back.
+            # The click itself refuses unless the point still hits this very cell, so a chat that moved is safe.
+            self._activate(app, hwnd, "was changed")
+            self.sleep(0.2)
+            try:
+                self.click(app, hwnd.element, row["cell"], count=1, where=where, locked=self.screen_locked)
+                break
+            except KakaoError as e:  # nothing was clicked: the front was lost or a window sits over the point
+                if attempt or e.code not in ("focus_failed", "click_blocked"):
+                    raise
+        # The front goes back at once, not after the check below: while KakaoTalk is in front, what a person types
+        # lands in this chat's input box.
+        self._give_front(fronts.pop(), app)
+
+        def gone():
+            _, now = self._message_row(hwnd, target, "was changed")
+            return self._reaction_buttons(now) is None
+        return {"verified": bool(self._wait(gone))}
 
     def _target(self, rows):
         """The last row, which must be an own message with a known layout."""

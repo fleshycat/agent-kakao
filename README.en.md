@@ -117,6 +117,8 @@ agent-kakao doctor        # health checks you can paste in an issue (no room tit
 agent-kakao self-update   # upgrade later, to the latest release
 ```
 
+At the end, when it runs in a terminal and `gh` is installed, `init` offers once to star this repository through `gh` if you have not yet. The default is no, and only an explicit `y` stars it. If you already starred it, it says nothing; if `gh` is missing or not signed in, it prints the repository link once and does not ask. Set `AGENT_KAKAO_NO_STAR=1` to turn it off.
+
 If `agent-kakao` is not found after a pip install, the Python Scripts folder is not on `PATH`. The one-line installer fixes this.
 
 ### macOS

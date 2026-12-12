@@ -4,7 +4,9 @@ swapped for one on a fake window and temp folders; hooks and pip are stubbed."""
 import builtins
 import contextlib
 import importlib.util
+import io
 import json
+import os
 import subprocess
 import sys
 
@@ -264,6 +266,118 @@ def test_init_writes_own_chat_and_switches():
         assert rc == 0 and cfg["rooms"]["me"] == {"title": "내 채팅", "send": True}
         assert cfg["send_enabled"] is True and cfg["files"] is True and cfg["safe_mode"] is False
         assert env["data"]["rooms"] == ["me"]
+
+
+class FakeGh:
+    """Stands in for cli.gh: records each call; the starred check answers `check`, the PUT answers `put_rc`."""
+
+    def __init__(self, check=(0, ""), put_rc=0, raises=None):
+        self.calls, self.check, self.put_rc, self.raises = [], check, put_rc, raises
+
+    def __call__(self, *args):
+        self.calls.append(args)
+        if self.raises:
+            raise self.raises
+        rc, err = (self.put_rc, "") if "PUT" in args else self.check
+        return subprocess.CompletedProcess(args, rc, "", err)
+
+
+NOT_STARRED = (1, "gh: Not Found (HTTP 404)")
+CHECK = ("api", "--hostname", "github.com", "user/starred/seunggabi/agent-kakao")  # github.com even when GH_HOST is set
+
+
+def run_init(c, gh, star="", tty=True, env=None):
+    """init with stdin a terminal (or not) and gh faked; returns (exit code, envelope, questions asked, stderr)."""
+    asked, errs, it = [], io.StringIO(), iter(["y", "", "y", "", "", "", "", star])  # the seven questions, then the star one
+
+    def fake_input(prompt=""):
+        asked.append(prompt)
+        answer = next(it, "")
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+    old = {k: os.environ.pop(k, None) for k in ("AGENT_KAKAO_NO_STAR",)}
+    os.environ.update(env or {})
+    try:
+        with stubbed(builtins, "input", fake_input), stubbed(cli, "gh", gh), stubbed(cli, "stdin_is_tty", lambda: tty), \
+                contextlib.redirect_stderr(errs):
+            rc, env_out, _ = main(c, "init")
+    finally:
+        for k in ("AGENT_KAKAO_NO_STAR",):
+            os.environ.pop(k, None)
+            if old[k] is not None:
+                os.environ[k] = old[k]
+    return rc, env_out, [q for q in asked if "Star" in q], errs.getvalue()
+
+
+def test_star_already_starred_is_silent_and_remembered():
+    with room({}, send_enabled=False) as c:
+        gh = FakeGh()
+        rc, env, star_q, err = run_init(c, gh)
+        assert rc == 0 and env["ok"] and not star_q and "star" not in err.lower()
+        assert gh.calls == [CHECK] and c.b.state()["star_offered"] is True
+        rc, _, star_q, _ = run_init(c, gh)
+        assert gh.calls == [CHECK], "the second init does not call gh again"
+
+
+def test_star_yes_stars_once():
+    with room({}, send_enabled=False) as c:
+        gh = FakeGh(NOT_STARRED)
+        rc, env, star_q, err = run_init(c, gh, star="y")
+        assert rc == 0 and len(star_q) == 1 and "Thank you" in err
+        assert [a for a in gh.calls if "PUT" in a] == [CHECK[:3] + ("-X", "PUT", CHECK[3])]
+        assert c.b.state()["star_offered"] is True
+
+
+def test_star_failed_put_prints_the_link():
+    with room({}, send_enabled=False) as c:
+        rc, _, star_q, err = run_init(c, FakeGh(NOT_STARRED, put_rc=1), star="y")
+        assert rc == 0 and len(star_q) == 1 and "https://github.com/seunggabi/agent-kakao" in err
+
+
+def test_star_enter_or_no_never_stars():
+    for answer in ("", "n", "no"):
+        with room({}, send_enabled=False) as c:
+            gh = FakeGh(NOT_STARRED)
+            rc, _, star_q, err = run_init(c, gh, star=answer)
+            assert rc == 0 and len(star_q) == 1 and not [a for a in gh.calls if "PUT" in a] and err.count("star") == 0
+            assert c.b.state()["star_offered"] is True
+
+
+def test_star_gh_missing_or_check_failing_prints_link_without_asking():
+    for gh in (FakeGh(raises=FileNotFoundError("gh")), FakeGh(check=(1, "gh: not logged in")),
+               FakeGh(raises=subprocess.TimeoutExpired("gh", 10))):
+        with room({}, send_enabled=False) as c:
+            rc, env, star_q, err = run_init(c, gh)
+            assert rc == 0 and env["ok"] and not star_q and "https://github.com/seunggabi/agent-kakao" in err
+            assert not [a for a in gh.calls if "PUT" in a] and c.b.state()["star_offered"] is True
+
+
+def test_star_ctrl_c_or_closed_input_at_the_question_is_a_no():
+    for answer in (KeyboardInterrupt(), EOFError()):
+        with room({}, send_enabled=False) as c:
+            gh = FakeGh(NOT_STARRED)
+            rc, env, star_q, _ = run_init(c, gh, star=answer)
+            assert rc == 0 and env["ok"] and len(star_q) == 1, "the config is saved: init still succeeds"
+            assert gh.calls == [CHECK] and c.b.state()["star_offered"] is True
+
+
+def test_star_unreadable_state_skips_the_offer_and_keeps_init_working():
+    with room({}, send_enabled=False) as c:
+        c.b.data.mkdir(parents=True, exist_ok=True)
+        (c.b.data / "state.json").write_text("{not json", "utf-8")
+        gh = FakeGh(NOT_STARRED)
+        rc, env, star_q, _ = run_init(c, gh, star="y")
+        assert rc == 0 and env["ok"] and gh.calls == [] and not star_q
+
+
+def test_star_off_switch_and_no_tty_do_nothing():
+    for kw in ({"env": {"AGENT_KAKAO_NO_STAR": "1"}}, {"tty": False}):
+        with room({}, send_enabled=False) as c:
+            gh = FakeGh(NOT_STARRED)
+            rc, env, star_q, err = run_init(c, gh, **kw)
+            assert rc == 0 and env["ok"] and gh.calls == [] and not star_q and err.count("star") == 0
+            assert "star_offered" not in c.b.state(), "not offered, so it may still be offered later"
 
 
 def test_skills_get_and_list():

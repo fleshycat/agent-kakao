@@ -1,6 +1,8 @@
 """agent-kakao: KakaoTalk for Windows and macOS as a CLI and MCP server for AI agents. Every command prints one JSON envelope."""
 import argparse
 import json
+import os
+import shutil
 import sys
 from importlib import resources
 
@@ -172,11 +174,60 @@ def init(bridge):
              "y" if cfg.get("safe_mode") else "n").lower().startswith("y")
     cfg["safe_mode"] = "strict" if on and cfg.get("safe_mode") == "strict" else on  # yes keeps strict
     bridge.write_config(cfg)
+    offer_star(bridge, ask)
     return {"config": str(bridge.config_path), "rooms": sorted(cfg.get("rooms", {})), "send_enabled": cfg["send_enabled"],
             "rooms_send_by_default": defaults["send"], "send_any": cfg["send_any"], "safe_mode": cfg["safe_mode"],
             "next": ["agent-kakao doctor",
                      "npx skills add https://github.com/seunggabi/agent-kakao --skill agent-kakao",
                      '{"mcpServers": {"agent-kakao": {"command": "agent-kakao", "args": ["mcp"]}}}']}
+
+
+REPO = "seunggabi/agent-kakao"
+
+
+def gh(*args):
+    """Run the GitHub CLI quietly; a missing gh raises OSError like any other failure to start it."""
+    import subprocess
+    if not shutil.which("gh"):
+        raise FileNotFoundError("gh")
+    return subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+
+
+def stdin_is_tty():
+    return sys.stdin.isatty()
+
+
+def offer_star(bridge, ask):
+    """Offer once, at the end of init, to star the repo through gh. Never fails init; text goes to stderr only."""
+    import subprocess
+    if os.environ.get("AGENT_KAKAO_NO_STAR") or not stdin_is_tty():
+        return
+    try:
+        if bridge.state().get("star_offered"):
+            return
+    except (OSError, ValueError, AttributeError):
+        return  # an unreadable state file: skip the offer, never fail init
+    api = ("api", "--hostname", "github.com")  # never an Enterprise host from GH_HOST
+    link = f"If agent-kakao is useful, a star helps: https://github.com/{REPO}  (도움이 되었다면 별을 눌러 주세요)"
+    try:
+        check = gh(*api, f"user/starred/{REPO}")
+        if check.returncode == 0:
+            pass  # already starred: say nothing
+        elif "HTTP 404" not in (check.stderr or ""):
+            print(link, file=sys.stderr)  # not signed in, offline, or any other failure: do not ask
+        elif ask("Star agent-kakao on GitHub with gh? 별을 눌러 주시겠어요? (y/n)", "n").lower().startswith("y"):
+            if gh(*api, "-X", "PUT", f"user/starred/{REPO}").returncode == 0:
+                print("Thank you for the star! 별 감사합니다.", file=sys.stderr)
+            else:
+                print(link, file=sys.stderr)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        print(link, file=sys.stderr)
+    except (EOFError, KeyboardInterrupt):
+        pass  # input closed or Ctrl-C: treat as no; the config is already saved
+    try:
+        bridge.mark_state("star_offered")  # no UI lock: waiting on a running command would stall init for a courtesy flag
+    except (OSError, ValueError):
+        pass  # the marker is a courtesy: init must still succeed
 
 
 RELEASES_API = "https://api.github.com/repos/seunggabi/agent-kakao/releases/latest"

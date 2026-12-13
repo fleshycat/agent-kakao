@@ -392,6 +392,12 @@ class Bridge:
         self.data.mkdir(parents=True, exist_ok=True)
         self._state_path().write_text(json.dumps(state, ensure_ascii=False), "utf-8")
 
+    def mark_state(self, key):
+        """Set a true flag in state.json (read, change, write)."""
+        state = self.state()
+        state[key] = True
+        self._save_state(state)
+
     def saved(self, alias):
         path = self._log(alias)
         return [json.loads(x) for x in path.read_text("utf-8").splitlines()] if path.exists() else []

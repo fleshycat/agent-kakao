@@ -22,7 +22,7 @@ agent-kakao read family -n 20
 
 ```json
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "ok": true,
   "command": "read",
   "data": {
@@ -98,15 +98,15 @@ Move it to a folder on `PATH`. It is not code-signed, so SmartScreen may warn on
 The one-line PowerShell installer also works. With Python 3.11 or later it installs with pipx or pip, fixes `PATH` and runs `doctor`. Without Python it offers to download `agent-kakao.exe` instead and installs it to `%LOCALAPPDATA%\Programs\agent-kakao` only if its SHA-256 matches the one on the release. Set `$env:AGENT_KAKAO_EXE = "1"` first to take the exe even when Python is there, or without being asked; where it cannot ask, it downloads nothing, and an empty answer counts as no. Running it again over an exe install updates the exe. To go back from the exe to a pip install, install Python 3.11 or later, delete `%LOCALAPPDATA%\Programs\agent-kakao` and run it again.
 
 ```powershell
-irm https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.3.0/install.ps1 | iex
+irm https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.4.0/install.ps1 | iex
 ```
 
 Or with pip or pipx by hand. These install a release tag, never main:
 
 ```bash
-pip install "agent-kakao @ https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.3.0.tar.gz"
-pipx install https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.3.0.tar.gz   # or with pipx
-uvx --from https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.3.0.tar.gz agent-kakao mcp   # run the MCP server without installing
+pip install "agent-kakao @ https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.4.0.tar.gz"
+pipx install https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.4.0.tar.gz   # or with pipx
+uvx --from https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.4.0.tar.gz agent-kakao mcp   # run the MCP server without installing
 ```
 
 Then:
@@ -116,6 +116,8 @@ agent-kakao init          # interactive first-run setup: risk, own chat, sending
 agent-kakao doctor        # health checks you can paste in an issue (no room titles or paths)
 agent-kakao self-update   # upgrade later, to the latest release
 ```
+
+At the end, when it runs in a terminal and `gh` is installed, `init` offers once to star this repository through `gh` if you have not yet. The default is no, and only an explicit `y` stars it. If you already starred it, it says nothing; if `gh` is missing or not signed in, it prints the repository link once and does not ask. Set `AGENT_KAKAO_NO_STAR=1` to turn it off.
 
 If `agent-kakao` is not found after a pip install, the Python Scripts folder is not on `PATH`. The one-line installer fixes this.
 
@@ -131,7 +133,7 @@ brew upgrade agent-kakao   # upgrade later (instead of self-update)
 Or download [install.sh](install.sh), read it, then run it. It installs with Homebrew when present, otherwise with pipx, otherwise with `pip install --user`, and runs `doctor`. Or install by hand with the `pip` or `pipx` commands above.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.3.0/install.sh
+curl -fsSLO https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.4.0/install.sh
 sh install.sh
 ```
 

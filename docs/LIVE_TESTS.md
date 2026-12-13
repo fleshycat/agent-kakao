@@ -36,6 +36,8 @@ Things it leaves behind on purpose:
 
 - **Files and photos in your own chat.** The `send_files` step sends a PNG, a JPEG, a PDF and a .txt, and
   agent-kakao only unsends text. The step runs last among the self-chat steps.
+- **A reply in your own chat.** The reply step sends one message as a reply (인용 답장), and agent-kakao never unsends
+  a reply, so it stays.
 - **The tester's room keeps the instruction messages.** That means an intro, up to six numbered instructions (one
   of them is deleted again for everyone), three bare copy bubbles and one automatic reply. All but the copy bubbles
   start with `[agent-kakao 테스트`.
@@ -238,3 +240,4 @@ suite checks that it is exactly one such row in 전체.
 8. If the tester does not answer within `--tester-timeout`, the step is skipped with `tester did not reply`.
 9. If the tester room cannot be opened again mid-run (`room_not_found`), the remaining tester steps are skipped and the
    rest of the run goes on.
+10. The tester room gets one reaction on the suite's own message: `react` puts it and `react --remove` takes it off again.

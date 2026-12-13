@@ -101,7 +101,14 @@ The one-line PowerShell installer also works. With Python 3.11 or later it insta
 irm https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.4.0/install.ps1 | iex
 ```
 
-Or with pip or pipx by hand. These install a release tag, never main:
+Every release is also on [PyPI](https://pypi.org/project/agent-kakao/):
+
+```bash
+pipx install agent-kakao
+uvx agent-kakao mcp   # run the MCP server without installing
+```
+
+Or install a GitHub release with pip or pipx by hand. These install a release tag, never main:
 
 ```bash
 pip install "agent-kakao @ https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.4.0.tar.gz"
@@ -525,6 +532,12 @@ Claude Code (`~/.claude.json`), Cursor (`~/.cursor/mcp.json`) and Claude Desktop
 
 ```json
 { "mcpServers": { "agent-kakao": { "command": "agent-kakao", "args": ["mcp"] } } }
+```
+
+Without an install, uvx fetches it from PyPI:
+
+```json
+{ "mcpServers": { "agent-kakao": { "command": "uvx", "args": ["agent-kakao", "mcp"] } } }
 ```
 
 Codex (`~/.codex/config.toml`):

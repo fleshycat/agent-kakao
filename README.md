@@ -100,7 +100,17 @@ PowerShell 한 줄 설치도 됩니다. Python 3.11 이상이 있으면 pipx가 
 irm https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.4.0/install.ps1 | iex
 ```
 
-pip나 pipx로 직접 설치해도 됩니다. 아래 명령은 모두 릴리스 태그(main이 아닌)를 설치합니다.
+[PyPI](https://pypi.org/project/agent-kakao/)에도 릴리스마다 올라갑니다. pipx로 설치하거나, 설치 없이 uvx로 MCP 서버를 띄웁니다.
+
+```powershell
+pipx install agent-kakao
+```
+
+```powershell
+uvx agent-kakao mcp
+```
+
+pip나 pipx로 GitHub 릴리스를 직접 설치해도 됩니다. 아래 명령은 모두 릴리스 태그(main이 아닌)를 설치합니다.
 
 ```powershell
 pip install "agent-kakao @ https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.4.0.tar.gz"
@@ -776,6 +786,12 @@ Claude Code는 `~/.claude.json`, Cursor는 `~/.cursor/mcp.json`, Claude Desktop�
 
 ```json
 { "mcpServers": { "agent-kakao": { "command": "agent-kakao", "args": ["mcp"] } } }
+```
+
+설치하지 않았다면 uvx가 PyPI에서 받아 띄웁니다.
+
+```json
+{ "mcpServers": { "agent-kakao": { "command": "uvx", "args": ["agent-kakao", "mcp"] } } }
 ```
 
 Codex는 `~/.codex/config.toml`에 넣습니다.

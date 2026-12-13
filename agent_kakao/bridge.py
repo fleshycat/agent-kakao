@@ -868,7 +868,9 @@ class Bridge:
 
     def react(self, alias, to_text, kind=None, remove=False, sender=None, date=None, time=None):
         """Put a reaction (공감) on the one loaded message that to_text names, or take yours off with remove. Behind
-        the same switches as sending and the room's approval; several fitting messages change nothing."""
+        the same switches as sending, the room's approval, the per-minute limit (a reaction counts as one send there)
+        and the unconfirmed-send circuit; several fitting messages change nothing. The limits meant for messages
+        (max_sends, min_interval_s, the duplicate window, reply_wait_s) do not apply: nothing is written to the room."""
         self._safe("react")
         cfg, room = self.config(), self.room(alias)
         if not cfg.get("send_enabled", True) or not self.var(room, "send"):
@@ -884,6 +886,10 @@ class Bridge:
         if limit is not None and state.get("unconfirmed", 0) >= limit:
             raise KakaoError("circuit_open", f"{state['unconfirmed']} sends in a row could not be confirmed. "
                              "Check KakaoTalk, then run `agent-kakao reset`")
+        state["sends"] = [t for t in state["sends"] if self.now() - t < 60]
+        per_minute = self.var(room, "max_per_minute")
+        if per_minute is not None and len(state["sends"]) >= per_minute:
+            raise KakaoError("rate_limited", "per-minute send limit")
         self.sync(alias)
         target = self._target({"text": to_text, "sender": sender, "date": date, "time": time})
         if not isinstance(target, dict):
@@ -894,6 +900,10 @@ class Bridge:
         self.win.check_input(self.hwnd(room))
         done = self.win.react(self.hwnd(room), self._place(target), None if remove else kind)
         verified = bool((done or {}).get("verified"))
+        state = self.state()
+        state["sends"] = state.get("sends", []) + [self.now()]
+        state["unconfirmed"] = 0 if verified else state.get("unconfirmed", 0) + 1  # enough in a row stops all sending
+        self._save_state(state)
         return {"reacted": not remove, "removed": bool(remove), "type": None if remove else kind, "to": target,
                 "verified": verified,
                 **({} if verified else {"note": "the click was made but the result could not be confirmed; check the "

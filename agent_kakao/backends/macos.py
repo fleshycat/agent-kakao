@@ -544,7 +544,7 @@ class MacOS:
         self.capture_allowed = capture_allowed or ax.capture_allowed
         self.board = board or macboard  # the pasteboard: send_file only
         self.front_pid = front_pid or ax.front_pid
-        self.click = click or macinput.click_element  # the one guarded real click: newest_photo only
+        self.click = click or macinput.click_element  # the one guarded real click: newest_photo and react's remove
         self.sleep = sleep or time.sleep
         self.clock = clock or time.monotonic
         self.pid, self._el = None, None
@@ -1190,7 +1190,10 @@ class MacOS:
             counts = [int(m[1]) for t in texts if t and (m := PEOPLE_RE.fullmatch(t.strip()))]
             if WHO_TITLE not in texts or len(counts) != 1:
                 return None
-            kinds = sum(1 for e in els if _str(e, "AXRole") == "AXImage" and _str(_get(e, "AXParent"), "AXRole") == "AXGroup")
+            def in_group(e):  # a kind's tab: an image inside a group (a parent that cannot be read is not one)
+                parent = _get(e, "AXParent")
+                return hasattr(parent, "attr") and _str(parent, "AXRole") == "AXGroup"
+            kinds = sum(1 for e in els if _str(e, "AXRole") == "AXImage" and in_group(e))
             return {"kinds": kinds, "people": counts[0],
                     "me": any(_str(e, "AXRole") == "AXImage" and _str(e, "AXDescription") == ME_BADGE for e in els)}
         finally:

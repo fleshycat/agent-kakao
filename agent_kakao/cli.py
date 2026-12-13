@@ -7,7 +7,7 @@ import sys
 from importlib import resources
 
 from . import __version__, backends
-from .bridge import DEFAULTS, SAFE_LEVELS, safe_level
+from .bridge import DEFAULTS, REACTIONS, SAFE_LEVELS, safe_level
 from .core import CONFIG, DATA, KINDS, TESTED_KAKAO, Bridge, KakaoError
 
 # Whether repeating the same call can help. "safe": nothing was sent, run it again.
@@ -285,6 +285,10 @@ def self_update():
 ALIAS = ("alias", {"type": "string"}, "room alias from the allowlist, or an exact chat title when read_any is on")
 OCR = ("--ocr", {"type": "boolean"}, "also recognize the text in the saved image (Korean and English)")
 TEXT = ("text", {"type": "string"}, "message text")
+TO_TEXT = ("--to-text", {"type": "string"}, "text of the message it is about: the whole text, or a part only one loaded message has")
+NARROW = [("--sender", {"type": "string"}, "only a message from this sender (the name as `read` shows it)"),
+          ("--date", {"type": "string"}, "only a message of this day, e.g. 2026-12-13 or 2026년 12월 13일"),
+          ("--time", {"type": "string"}, "only a message of this minute, e.g. 오후 2:01 or 14:01")]
 FOLDER = ("--folder", {"type": "string"}, "a chat-list folder by name, e.g. 안읽음 (see folders); macOS only")
 COMMANDS = {
     "doctor": ("health checks safe to paste in a bug report (no room titles or paths)",
@@ -330,6 +334,26 @@ COMMANDS = {
              [ALIAS, TEXT, ("--dry-run", {"type": "boolean"}, "show the room, last speaker and last 3 messages; send nothing (it still reads the room, opening it if closed)"),
               ("--op-id", {"type": "string"}, "an id of your choice; the same id never sends twice (see send-result)")],
              lambda b, a: b.send(a["alias"], a["text"], dry_run=bool(a.get("dry_run")), op_id=a.get("op_id"))),
+    "reply": ("send one message as a reply (인용 답장) to the message --to-text names (macOS)",
+              "Send one message as a reply quoting one loaded message of the room, named by its text (to_text) and "
+              "narrowed by sender, date or time. Same rules and switches as send. When several messages fit, nothing "
+              f"is sent and they come back as candidates: narrow it and call again. macOS only. {UNTRUSTED}",
+              [ALIAS, TEXT, TO_TEXT, *NARROW,
+               ("--dry-run", {"type": "boolean"}, "show the message it would reply to and the text; send nothing")],
+              lambda b, a: b.reply(a["alias"], a["text"], required(a, "to_text"), a.get("sender"), a.get("date"),
+                                   a.get("time"), dry_run=bool(a.get("dry_run")))),
+    "react": ("put a reaction (공감) on the message --to-text names, or take yours off with --remove (macOS)",
+              "Put a reaction on one loaded message of the room, named by its text (to_text) and narrowed by sender, "
+              "date or time, or take your reaction off (remove). Needs the same switches as send. When several "
+              "messages fit, nothing changes and they come back as candidates. remove moves the real mouse for a "
+              "moment and works only when you are the only one who reacted, with one kind. React only when the user "
+              f"asked. macOS only. {UNTRUSTED}",
+              [ALIAS, TO_TEXT, *NARROW,
+               ("--type", {"type": "string", "enum": list(REACTIONS)}, "the reaction: heart 사랑, like 엄지척, check 체크, "
+                "smile 웃음, wow 놀라움, sad 슬픔"),
+               ("--remove", {"type": "boolean"}, "take your reaction off instead")],
+              lambda b, a: b.react(a["alias"], required(a, "to_text"), a.get("type"), bool(a.get("remove")),
+                                   a.get("sender"), a.get("date"), a.get("time"))),
     "send-result": ("what happened to a send with this --op-id (checks the room again if unknown)",
                     "Report the outcome of a send made with op_id, without sending again. When the outcome was "
                     "unknown, reads the room to see whether the message is there.",
@@ -663,6 +687,13 @@ def run_autoreply(bridge, args):
              for r in args.rooms.split(",") if r.strip()]
     return bridge.autoreply(rules, ask_reply, args.interval, args.duration,
                             lambda e: print(json.dumps(e, ensure_ascii=False), flush=True))
+
+
+def required(a, key):
+    """An option the command cannot do without: argparse and the MCP schema both treat --flags as optional."""
+    if not a.get(key):
+        raise KakaoError("invalid_args", f"missing --{key.replace('_', '-')}")
+    return a[key]
 
 
 def split(value):

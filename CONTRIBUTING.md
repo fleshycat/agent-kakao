@@ -41,6 +41,7 @@ python tests/docs_check.py
 python tests/ax_check.py
 python tests/macos_check.py
 python tests/macinput_check.py
+python tests/reply_react_check.py
 ```
 
 After adding or changing a command, regenerate the reference, or `docs_check.py` fails:

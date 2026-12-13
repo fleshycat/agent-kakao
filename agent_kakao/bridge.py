@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 from .errors import KakaoError
-from .messages import (URL_RE, clock_fits, minutes_apart, new_since, new_since_at, overview, parse, same_message,
+from .messages import (URL_RE, clock_fits, find_messages, minutes_apart, new_since, new_since_at, overview, parse, same_message,
                        same_text, search_messages, truncated, when)
 from . import backends
 from .backends import approve_dialog
@@ -48,8 +48,10 @@ TESTED_KAKAO = ("26.10.0",)  # KakaoTalk versions this release was tried against
 SAFE_MODE_BLOCKS = ("edit", "unsend", "send-file", "schedule", "autoreply", "leave", "leave-channels", "selftest")
 # Refused as well under "safe_mode": "strict": every message going out, including queued ones and a hook's send.
 # `send --dry-run` sends nothing and stays allowed.
-STRICT_BLOCKS = ("send", "ask", "flush", "run")
+STRICT_BLOCKS = ("send", "ask", "flush", "run", "reply", "react")
 SAFE_LEVELS = ("off", "on", "strict")
+# Reaction kinds `react --type` takes: KakaoTalk's first six (사랑, 엄지척, 체크, 웃음, 놀라움, 슬픔), in its order.
+REACTIONS = ("heart", "like", "check", "smile", "wow", "sad")
 
 
 def safe_level(cfg):
@@ -756,7 +758,8 @@ class Bridge:
             self._save_state(state)
         return {"op_id": op_id, "room": op["room"], **result}
 
-    def _send(self, alias, text, queue, approved, dry_run, op_id):
+    def _send(self, alias, text, queue, approved, dry_run, op_id, to=None):
+        """to: what names the message to reply to (see _target); the text then goes out as a reply to it."""
         cfg, room = self.config(), self.room(alias)
         asked = text.strip()
         text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
@@ -772,9 +775,13 @@ class Bridge:
         if limit is not None and len(text) > limit:
             raise KakaoError("too_long", f"{len(text)} characters, limit {limit}. Shorten it; do not split it")
         state, now = self._gates(alias, room, text)
+        target = self._target(to) if to else None
+        if to and not isinstance(target, dict):
+            return {"sent": False, **self._ambiguous(target)}
         if dry_run:
             last = self.current[-3:] if self.current else []
             return {"dry_run": True, "sent": False, "room": room["title"], "would_send": text,
+                    **({"reply_to": target} if target else {}),
                     "last_speaker": last[-1]["sender"] if last else None, "last_messages": last, "untrusted": True,
                     "approve": bool(self.var(room, "approve"))}
         if op_id:
@@ -788,11 +795,15 @@ class Bridge:
                 for k in old[:len(state["ops"]) - 200]:
                     del state["ops"][k]
             self._save_state(state)  # recorded before Enter, so a crash still leaves "pending" to check
-        if self.var(room, "approve") and not approved and not self.approve(room["title"], text):
+        shown = f"[reply to {target['sender']}: {target['text'][:80]}]\n{text}" if target else text
+        if self.var(room, "approve") and not approved and not self.approve(room["title"], shown):
             raise KakaoError("not_approved")
         self.win.check_input(self.hwnd(room))  # the user may have started typing during the dialog
         # The window may have closed while the dialog was open.
-        self.win.send_text(self.hwnd(room), text)
+        if target:
+            self.win.reply_text(self.hwnd(room), self._place(target), text)  # finds the message again itself, or sends nothing
+        else:
+            self.win.send_text(self.hwnd(room), text)
         state["sends"].append(self.now())
         room_state = state["rooms"].setdefault(alias, {})
         room_state["last_sent"] = self.now()
@@ -816,11 +827,93 @@ class Bridge:
                 room_state["last_sent_copies"] = self._copies(mine[-1])
                 state["unconfirmed"] = 0
                 self._save_state(state)
+                if target:  # is_reply: the backend read the new message as a reply (None when it cannot tell)
+                    marks = self.current_meta.get("replies")
+                    return {"sent": True, "verified": True, "reply_to": target,
+                            "is_reply": bool(marks[at]) if marks and at is not None else None}
                 return {"sent": True, "verified": True}
         state["rooms"][alias]["last_sent_msg"] = None  # an older message must not stay editable
         state["unconfirmed"] = state.get("unconfirmed", 0) + 1  # enough in a row stops all sending
         self._save_state(state)
         return {"sent": "unknown", "verified": False, "note": "could not confirm the send. Do not retry; check the window"}
+
+    def _target(self, to):
+        """The one message of the last read that `to` names: {"text": ..., "sender", "date", "time"}, the last three
+        optional. The message itself when exactly one fits, else the list of the ones that do (two or more: the
+        caller acts on none of them). message_not_found when none does."""
+        try:
+            found = find_messages(self.current or [], to["text"], to.get("sender"), to.get("date"), to.get("time"))
+        except ValueError as e:
+            raise KakaoError("invalid_args", str(e)) from e
+        if not found:
+            raise KakaoError("message_not_found", "no loaded message has this text (with these filters). `read` shows "
+                             "what is loaded; `history` loads older messages")
+        picked = [{k: self.current[i][k] for k in ("date", "time", "sender", "text")} for i in found]
+        return picked[0] if len(picked) == 1 else picked
+
+    def _place(self, target):
+        """target plus where it sits among the loaded messages of the same sender, day and text (nth of `of`), which
+        is how the backend finds the row again without trusting a time a hovered row may read differently (#53)."""
+        same = [m for m in self.current if (m["sender"], m["date"]) == (target["sender"], target["date"])
+                and same_text(m["text"], target["text"])]
+        at = next(i for i, m in enumerate(same) if all(m[k] == target[k] for k in target))
+        return {**target, "nth": at + 1, "of": len(same)}
+
+    @staticmethod
+    def _ambiguous(candidates):
+        return {"ambiguous": True, "candidates": candidates,
+                "note": "several messages fit; nothing was done. Narrow it with --sender, --date or --time"}
+
+    def reply(self, alias, text, to_text, sender=None, date=None, time=None, dry_run=False):
+        """Send one message as a reply (인용 답장) to the one loaded message that to_text names, under every rule of
+        send. Several fitting messages send nothing and come back as candidates."""
+        if not dry_run:
+            self._safe("reply")
+        return self._send(alias, text, False, False, dry_run, None,
+                          to={"text": to_text, "sender": sender, "date": date, "time": time})
+
+    def react(self, alias, to_text, kind=None, remove=False, sender=None, date=None, time=None):
+        """Put a reaction (공감) on the one loaded message that to_text names, or take yours off with remove. Behind
+        the same switches as sending, the room's approval, the per-minute limit (a reaction counts as one send there)
+        and the unconfirmed-send circuit; several fitting messages change nothing. The limits meant for messages
+        (max_sends, min_interval_s, the duplicate window, reply_wait_s) do not apply: nothing is written to the room."""
+        self._safe("react")
+        cfg, room = self.config(), self.room(alias)
+        if not cfg.get("send_enabled", True) or not self.var(room, "send"):
+            raise KakaoError("send_disabled", "reactions need the same switches as sending")
+        if remove and kind:
+            raise KakaoError("invalid_args", "give --type or --remove, not both")
+        if not remove and kind not in REACTIONS:
+            raise KakaoError("invalid_args", f"--type must be one of {', '.join(REACTIONS)}")
+        if not getattr(self.win, "REACTIONS", ()):
+            raise KakaoError("react_unsupported", "reactions work on macOS only for now; nothing was changed")
+        state = self.state()
+        limit = self.var(room, "max_unconfirmed")
+        if limit is not None and state.get("unconfirmed", 0) >= limit:
+            raise KakaoError("circuit_open", f"{state['unconfirmed']} sends in a row could not be confirmed. "
+                             "Check KakaoTalk, then run `agent-kakao reset`")
+        state["sends"] = [t for t in state["sends"] if self.now() - t < 60]
+        per_minute = self.var(room, "max_per_minute")
+        if per_minute is not None and len(state["sends"]) >= per_minute:
+            raise KakaoError("rate_limited", "per-minute send limit")
+        self.sync(alias)
+        target = self._target({"text": to_text, "sender": sender, "date": date, "time": time})
+        if not isinstance(target, dict):
+            return {"reacted": False, **self._ambiguous(target)}
+        what = "remove reaction" if remove else f"react {kind}"
+        if self.var(room, "approve") and not self.approve(room["title"], f"[{what}] {target['sender']}: {target['text'][:80]}"):
+            raise KakaoError("not_approved")
+        self.win.check_input(self.hwnd(room))
+        done = self.win.react(self.hwnd(room), self._place(target), None if remove else kind)
+        verified = bool((done or {}).get("verified"))
+        state = self.state()
+        state["sends"] = state.get("sends", []) + [self.now()]
+        state["unconfirmed"] = 0 if verified else state.get("unconfirmed", 0) + 1  # enough in a row stops all sending
+        self._save_state(state)
+        return {"reacted": not remove, "removed": bool(remove), "type": None if remove else kind, "to": target,
+                "verified": verified,
+                **({} if verified else {"note": "the click was made but the result could not be confirmed; check the "
+                                                "message in KakaoTalk before trying again"})}
 
     def wait_reply(self, alias, timeout=None):
         """Poll until someone other than us writes. Each poll uses the clipboard, so poll only while waiting."""

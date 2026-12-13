@@ -84,6 +84,16 @@ class FakeWin:
         if self.reply:
             self.lines.append(f"[상대] [10:00] {self.reply}")
 
+    REACTIONS = ("heart", "like", "check", "smile", "wow", "sad")  # like macOS; a backend without reactions has ()
+
+    def reply_text(self, hwnd, target, text):
+        self.calls.append(("reply_text", target, text))
+        self.send_text(hwnd, text)
+
+    def react(self, hwnd, target, kind):
+        self.calls.append(("react", target, kind))
+        return {"verified": True}
+
     def send_file(self, hwnd, path):
         self.files_sent.append(path)
         self.lines.append(f"[나] [10:00] 파일: {pathlib.Path(path).name}")

@@ -221,6 +221,8 @@ agent-kakao open-windows
 | `send-file` | `kakao_send_file` | send one file or image to a room that allows sending |
 | `ask` | `kakao_ask` | send one message, then wait for the reply |
 | `wait` | `kakao_wait` | wait until someone else writes in the room |
+| `reply` | `kakao_reply` | send one message as a reply (인용 답장) to the message --to-text names (macOS) |
+| `react` | `kakao_react` | put a reaction (공감) on the message --to-text names, or take yours off with --remove (macOS) |
 | `edit` | `kakao_edit` | edit your last message in the room (KakaoTalk allows about 24 hours) |
 | `unsend` | `kakao_unsend` | delete your last message in the room (--everyone: for everyone, within about 5 minutes) |
 | `schedule` | `kakao_schedule` | send a message at a set time (YYYY-MM-DDTHH:MM); `run` delivers it |
@@ -277,6 +279,35 @@ agent-kakao wait <alias> [--timeout TIMEOUT]
 
 - `alias`: room alias from the allowlist, or an exact chat title when read_any is on
 - `--timeout`: seconds to wait (default reply_wait_s or 60)
+
+### reply
+
+```text
+agent-kakao reply <alias> [text] [--to-text TO_TEXT] [--sender SENDER] [--date DATE] [--time TIME] [--dry-run] [--stdin]
+```
+
+- `alias`: room alias from the allowlist, or an exact chat title when read_any is on
+- `text`: message text
+- `--to-text`: text of the message it is about: the whole text, or a part only one loaded message has
+- `--sender`: only a message from this sender (the name as `read` shows it)
+- `--date`: only a message of this day, e.g. 2026-12-13 or 2026년 12월 13일
+- `--time`: only a message of this minute, e.g. 오후 2:01 or 14:01
+- `--dry-run`: show the message it would reply to and the text; send nothing
+- `--stdin`: read the message text from stdin, keeping it out of process arguments
+
+### react
+
+```text
+agent-kakao react <alias> [--to-text TO_TEXT] [--sender SENDER] [--date DATE] [--time TIME] [--type TYPE] [--remove]
+```
+
+- `alias`: room alias from the allowlist, or an exact chat title when read_any is on
+- `--to-text`: text of the message it is about: the whole text, or a part only one loaded message has
+- `--sender`: only a message from this sender (the name as `read` shows it)
+- `--date`: only a message of this day, e.g. 2026-12-13 or 2026년 12월 13일
+- `--time`: only a message of this minute, e.g. 오후 2:01 or 14:01
+- `--type`: the reaction: heart 사랑, like 엄지척, check 체크, smile 웃음, wow 놀라움, sad 슬픔
+- `--remove`: take your reaction off instead
 
 ### edit
 

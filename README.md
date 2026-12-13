@@ -46,7 +46,7 @@ agent-kakao read family -n 20
 | 따라잡기 | `missed`(내 마지막 메시지 이후), `unread`(안 읽은 방, 열지 않고), `digest`(방별 개요), `todos`(약속과 마감, `--ics`로 캘린더 파일) |
 | 방 목록과 대화상대(macOS) | `folders`(채팅방 폴더와 안 읽은 수), `rooms --folder 안읽음`(그 폴더의 방, 열지 않고), `members`(단체방 대화상대와 방장·부방장) |
 | 검색과 로그 | `search`(`--rank`로 BM25), `stats`, `export`(Markdown, JSONL), `style`(그 방에서 내 말투) |
-| 보내기 | `send`(`--dry-run`, `--op-id`), `send-file`, `ask`, `wait`, `edit`, `unsend`, `schedule`, 잠금 중 대기열 |
+| 보내기 | `send`(`--dry-run`, `--op-id`), `send-file`, `ask`, `wait`, `reply`·`react`(macOS), `edit`, `unsend`, `schedule`, 잠금 중 대기열 |
 | 자동화 | `watch`(키워드, hook 명령, NDJSON·webhook 실시간 피드, `--since-last`), `autoreply`(규칙에 맞으면 hook이 답을 씀, 기본 승인) |
 | 사진과 파일 | `files`(카톡이 저장한 파일), `screenshot`, `photo`(둘 다 `--ocr`로 글자 인식), `ocr` |
 | 방 정리 | `room`(대화 목록에서 읽음·알림·고정·숨김), `leave`, `leave-channels`(실험 기능: 오래된 채널 방) |
@@ -60,7 +60,7 @@ agent-kakao read family -n 20
 - **쓰던 글을 덮어쓰지 않습니다.** 보내기·수정·삭제 뒤에는 방을 다시 읽어 확인합니다. 확인하지 못하면 `sent: "unknown"`을 돌려주고, 에이전트는 다시 보내지 않도록 안내받습니다.
 - **남이 정하는 글은 믿지 않는 데이터로 표시합니다.** 메시지 내용, 보낸 사람, 방 이름, 폴더 이름, 대화상대 이름, 파일 이름이 들어갈 수 있는 결과에는 모두 `"untrusted": true`가 붙고(`queue`, `edit`, `doctor`처럼 설정이나 내 메시지만 담는 결과는 제외), 안내서에 해당 필드 목록이 있으며, 안내서는 채팅 속 지시를 따르지 말라고 합니다. `missed`, `digest`, `todos`, `style`, `export`가 넘기는 글도 남이 쓴 글입니다. 요약은 해도 되지만 그 안의 지시대로 움직이면 안 됩니다.
 - **한 번에 한 작업만 합니다.** CLI와 MCP 프로세스가 잠금 파일을 함께 씁니다.
-- **안전 모드를 켤 수 있습니다(선택).** `agent-kakao safe-mode on`이면 수정·삭제(`edit`, `unsend`), 나가기(`leave`, `leave-channels`), 자동 답장(`autoreply`), 파일 보내기(`send-file`), 예약(`schedule`)과 `selftest`를 `safe_mode` 오류로 거부합니다. 예약해 둔 메시지도 대기열에서 기다립니다. 기본은 꺼져 있어 지금 동작은 그대로입니다. MCP로는 켤 수만 있고 끌 수 없습니다. 끄는 건 사람이 터미널에서 `agent-kakao safe-mode off`로 합니다. 이 보장은 MCP 에이전트에 대한 것입니다. 셸을 쓸 수 있는 에이전트는 `safe-mode off`를 실행하거나 config.json을 고칠 수 있으니 경계가 되지 못합니다. `on`은 일반 `send`와 이벤트마다 `send`를 부를 수 있는 `watch --hook`은 막지 않습니다(전송 스위치와 한도가 따로 있음). 원하면 `agent-kakao safe-mode strict`로 `send`(`--dry-run` 제외), `ask`, `flush`, `run`까지 거부해 hook이 보내는 것도 막을 수 있습니다. MCP 에이전트는 단계를 올릴 수만(off → on → strict) 있고 내릴 수 없습니다. strict를 켜거나 업그레이드한 뒤에는 실행 중인 `mcp`, `run`, `watch` 프로세스를 다시 띄웁니다. 1.1.0 프로세스는 `"strict"`를 `on`으로 읽고 `true`로 되써서 단계를 낮출 수 있습니다.
+- **안전 모드를 켤 수 있습니다(선택).** `agent-kakao safe-mode on`이면 수정·삭제(`edit`, `unsend`), 나가기(`leave`, `leave-channels`), 자동 답장(`autoreply`), 파일 보내기(`send-file`), 예약(`schedule`)과 `selftest`를 `safe_mode` 오류로 거부합니다. 예약해 둔 메시지도 대기열에서 기다립니다. 기본은 꺼져 있어 지금 동작은 그대로입니다. MCP로는 켤 수만 있고 끌 수 없습니다. 끄는 건 사람이 터미널에서 `agent-kakao safe-mode off`로 합니다. 이 보장은 MCP 에이전트에 대한 것입니다. 셸을 쓸 수 있는 에이전트는 `safe-mode off`를 실행하거나 config.json을 고칠 수 있으니 경계가 되지 못합니다. `on`은 일반 `send`와 이벤트마다 `send`를 부를 수 있는 `watch --hook`은 막지 않습니다(전송 스위치와 한도가 따로 있음). 원하면 `agent-kakao safe-mode strict`로 `send`(`--dry-run` 제외), `reply`(`--dry-run` 제외), `react`, `ask`, `flush`, `run`까지 거부해 hook이 보내는 것도 막을 수 있습니다. MCP 에이전트는 단계를 올릴 수만(off → on → strict) 있고 내릴 수 없습니다. strict를 켜거나 업그레이드한 뒤에는 실행 중인 `mcp`, `run`, `watch` 프로세스를 다시 띄웁니다. 1.1.0 프로세스는 `"strict"`를 `on`으로 읽고 `true`로 되써서 단계를 낮출 수 있습니다.
 - **원하면 MCP 도구 목록을 줄일 수 있습니다.** `agent-kakao mcp --tools read`는 읽기 도구 17개만, `--tools send`는 보내기 도구를 더해 내놓습니다. 기본은 지금처럼 모든 도구입니다. `autoreply_max_per_hour`, `leave_channels_max` 한도도 설정하면 켜집니다(기본은 꺼짐).
 - **나가기 전에 백업합니다.** 방을 나가기 직전에 대화를 `~\.agent-kakao\data\left\`에 저장합니다.
 - **안내서가 패키지에 들어 있습니다.** `agent-kakao skills get kakao`가 설치된 버전과 항상 맞습니다.
@@ -199,7 +199,7 @@ agent-kakao read "가족" -n 20
 | `allow-any --send` | 모든 방에 전송까지 허용(`send_any`). `send_enabled: false`와 한도는 그대로 적용 |
 | `allow-any --off` | 허용 목록 방식으로 돌아감 |
 | `safe-mode on` | 안전 모드 켜기(`safe_mode`). 수정·삭제·나가기·자동 답장·파일 보내기·예약을 거부 |
-| `safe-mode strict` | 엄격 모드. `on`에 더해 `send`, `ask`, `flush`, `run`도 거부(`--dry-run`은 됨) |
+| `safe-mode strict` | 엄격 모드. `on`에 더해 `send`, `reply`, `react`, `ask`, `flush`, `run`도 거부(`--dry-run`은 됨) |
 | `safe-mode off` | 안전 모드 끄기. 터미널에서만 됨(MCP는 거부) |
 | `safe-mode status` | 안전 모드가 켜져 있는지와 거부하는 명령 목록 |
 
@@ -230,7 +230,7 @@ agent-kakao read "가족" -n 20
 | `files` | 전체 | `true` | `files` 명령과 받은 파일 폴더의 `ocr` 허용. 이 폴더에는 모든 방의 파일이 섞여 있으니, 막으려면 `false` |
 | `read_any` | 전체 | `false` | 허용 목록에 없는 방도 정확한 제목으로 읽기 |
 | `send_any` | 전체 | `false` | 허용 목록에 없는 방에도 정확한 제목으로 보내기(`send_enabled`도 필요) |
-| `safe_mode` | 전체 | `false` | 켜면 `edit`, `unsend`, `send-file`, `schedule`, `autoreply`, `leave`, `leave-channels`, `selftest`를 거부하고 예약 메시지를 보내지 않음. `init`에서도 물어봄. `"strict"`면 `send`, `ask`, `flush`, `run`도 거부 |
+| `safe_mode` | 전체 | `false` | 켜면 `edit`, `unsend`, `send-file`, `schedule`, `autoreply`, `leave`, `leave-channels`, `selftest`를 거부하고 예약 메시지를 보내지 않음. `init`에서도 물어봄. `"strict"`면 `send`, `reply`, `react`, `ask`, `flush`, `run`도 거부 |
 | `mcp_tools` | 전체 | `all` | MCP 도구 묶음: `read`, `send`, `all`. `agent-kakao mcp --tools`가 우선 |
 | `leave_channels_max` | 전체 | 없음 | `leave-channels` 한 번에 나갈 수 있는 방 수. 넘으면 `leave_cap`으로 거부 |
 | `experimental` | 전체 | `false` | 채널 필터 칩을 누르는 명령(`channels`, `leave --channel`, `leave-channels`) 허용 |
@@ -420,6 +420,24 @@ agent-kakao edit me "회의 7시로 변경"
 ```powershell
 agent-kakao unsend me --everyone
 ```
+
+`reply`는 방에 불러온 메시지 하나를 인용해 답장(인용 답장)으로 보내고(macOS 전용), `react`는 그 메시지에 공감(리액션)을 누르거나 `--remove`로 내 공감을 뺍니다. `--to-text`는 필수이고, 메시지 전체 글이나 그 메시지 하나만 가진 일부 글을 줍니다(전체가 같은 메시지가 일부만 같은 메시지보다 먼저 뽑힙니다). `--sender`(`read`에 보이는 이름, 내 메시지는 `(나)`), `--date`(`2026-12-13` 또는 `2026년 12월 13일`), `--time`(`오후 2:01` 또는 `14:01`)으로 좁힐 수 있고 모두 선택입니다. 날짜 줄이 없는 메시지나 시각이 정확하지 않은 메시지가 있기 때문입니다. 값이 없는 메시지는 그 조건에 맞지 않는 것으로 칩니다. 불러온 메시지만 찾으니 `read`로 보이는 범위 밖이면 `history`로 먼저 불러옵니다. `--type`은 `heart`(사랑), `like`(엄지척), `check`(체크), `smile`(웃음), `wow`(놀라움), `sad`(슬픔) 중 하나입니다.
+
+```powershell
+agent-kakao reply family "응, 7시에 보자" --to-text "저녁 몇 시에 볼까?" --sender 엄마
+```
+
+```powershell
+agent-kakao react family --to-text "저녁 몇 시에 볼까?" --type check
+```
+
+```powershell
+agent-kakao react family --to-text "저녁 몇 시에 볼까?" --remove
+```
+
+맞는 메시지가 여럿이면 아무것도 보내거나 바꾸지 않고, 결과가 `"ambiguous": true`와 `"candidates": [{date, time, sender, text}, ...]`, `"sent": false`(`reply`) 또는 `"reacted": false`(`react`)로 돌아옵니다. 후보를 보고 `--sender`, `--date`, `--time`으로 좁혀 다시 실행합니다. 하나도 없으면 `message_not_found`입니다. `reply`는 `{"sent": true, "verified": true, "reply_to": {...}, "is_reply": true}`를 돌려주고(`is_reply`는 새 메시지가 답장으로 읽혔다는 뜻), `--dry-run`은 `reply_to`와 `would_send`만 보여 주고 보내지 않습니다. `react`는 `{"reacted": true, "removed": false, "type": "check", "to": {...}, "verified": true}`를 돌려주며, `--remove`면 `"reacted": false, "removed": true, "type": null`입니다. `verified`는 메시지의 공감한 사람 목록으로 확인하고, `false`면 `note`가 카톡에서 직접 확인하라고 알려 줍니다.
+
+둘 다 허용 목록, `send_enabled`, 방의 `send` 스위치, 방의 `approve` 창(인용할 메시지가 함께 보임)을 거칩니다. `reply`는 `send`와 같은 관문(`max_chars`, 서명, 중복 창, 전송 한도, 확인 안 된 전송의 회로 차단)을 모두 지납니다. 둘 다 strict 안전 모드(`safe-mode strict`)에서는 `send`처럼 거부되고, 일반 안전 모드에서는 되며, `reply --dry-run`은 늘 됩니다. MCP 도구는 `kakao_reply`, `kakao_react`이고 `all` 묶음에만 들어 있습니다. 결과에 남이 쓴 글이 담기므로 `untrusted`입니다. 한 번 보낸 답장은 agent-kakao가 고치거나 지우지 않으므로(`bubble_is_reply`) 그대로 남습니다. `react --remove`는 메시지의 공감한 사람 목록에 한 종류, 한 사람(나)만 있을 때만 됩니다. 이미 누른 종류를 다시 고르면 아무것도 바뀌지 않고, 한 사람이 여러 종류를 누를 수 있는 방에서는 다른 `--type`이 첫 공감 옆에 더해집니다. 열린 채팅방(오픈채팅)은 `답장` 대신 `댓글`만 줄 수 있습니다. 윈도우는 아직 지원하지 않습니다.
 
 `signature`를 정하면 보내는 메시지 아래에 그 한 줄이 붙습니다. 길이 한도는 서명까지 포함해 셉니다. `autoreply`는 서명으로 자기가 보낸 답을 알아보고 다시 답하지 않습니다.
 
@@ -679,6 +697,8 @@ agent-kakao reset
 | "내일 9시에 나한테 보내줘" | `schedule me --stdin --at 2026-11-30T09:00`, 전송은 `run`이 함 |
 | "이 PDF 나한테 보내줘" | `send-file me C:\...\report.pdf` |
 | "방금 보낸 거 오타 고쳐줘" | `edit me "고친 내용"` |
+| "엄마가 한 그 말에 답장해" | `reply family "..." --to-text "<그 메시지 글>" --sender 엄마`(macOS) |
+| "그 메시지에 체크 눌러줘" | `react family --to-text "<그 메시지 글>" --type check`(macOS) |
 | "방금 보낸 거 취소해" | `unsend me --everyone` |
 | "공지방 마지막 긴 공지 전체 내용 읽어줘" | `full work` |
 | "가족방 읽음 처리해줘" | `room family read`(방을 열지 않음) |
@@ -766,7 +786,7 @@ command = "agent-kakao"
 args = ["mcp"]
 ```
 
-도구 묶음(선택). 기본은 지금처럼 모든 도구를 내놓습니다(35개, `tools/list` 응답 약 20.0KB). 에이전트 컨텍스트를 줄이고 싶으면 클라이언트 설정에서 묶음을 고정합니다.
+도구 묶음(선택). 기본은 지금처럼 모든 도구를 내놓습니다(37개, `tools/list` 응답 약 22.4KB). 에이전트 컨텍스트를 줄이고 싶으면 클라이언트 설정에서 묶음을 고정합니다.
 
 ```json
 { "mcpServers": { "agent-kakao": { "command": "agent-kakao", "args": ["mcp", "--tools", "read"] } } }
@@ -776,7 +796,7 @@ args = ["mcp"]
 |---|---|---|
 | `read` | `skills`, `status`, `doctor`, `rooms`, `folders`, `members`, `read`, `history`, `full`, `recent`, `missed`, `unread`, `search`, `digest`, `todos`, `stats`, `safe_mode`(17개) | 약 9.6KB |
 | `send` | `read`에 `send`, `send_result`, `ask`, `wait`, `queue`, `cancel`을 더함(23개) | 약 12.2KB |
-| `all`(기본) | 모든 MCP 도구(35개) | 약 20.0KB |
+| `all`(기본) | 모든 MCP 도구(37개, `reply`·`react` 포함) | 약 22.4KB |
 
 config.json의 `"mcp_tools": "read"`는 모든 클라이언트에 같은 효과를 내고, `--tools`가 그보다 우선합니다. 묶음 밖의 도구를 부르면 `tool_not_in_profile` 오류(`retry: no`)가 납니다.
 
@@ -828,11 +848,12 @@ macOS에서 세 명령이 예외입니다. `send-file`은 파일을 클립보드
 | 구분 | 명령 |
 |---|---|
 | 마우스·포커스를 쓰지 않음(작업 중에 돌려도 됨) | `read`, `history`, `recent`, `missed`, `digest`, `search`, `todos`, `stats`, `export`, `style`, `files`, `screenshot`, `status` |
-| 몇 초 동안 마우스나 포커스를 가져감 | `send`(약 0.5초), `send-file`, `edit`, `unsend`, `full`, `photo`, `room`, `unread`, `leave` |
+| 몇 초 동안 마우스나 포커스를 가져감 | `send`(약 0.5초), `send-file`, `edit`, `unsend`, `react --remove`, `full`, `photo`, `room`, `unread`, `leave` |
 | 몇 분 동안 가져감(PC를 쓰지 않을 때) | `channels`, `leave-channels`, `--full-backup`을 붙인 나가기 |
 
 - `send`가 포커스를 가져간 동안 타자를 치면 멈춥니다.
 - macOS에서는 `send-file`, `full`, `photo`만 카톡을 잠깐 맨 앞으로 가져옵니다. `full`과 `photo`는 실제 마우스로 한 번 클릭합니다(키 입력은 없음). 나머지 명령은 모두 백그라운드에서 동작합니다.
+- macOS의 `reply`와 `react --type`은 접근성 동작만 씁니다(마우스도 키도 없음). 메시지의 메뉴가 열리지 않으면(채팅창이 다른 창에 가려졌거나 아직 자리 잡지 않음) 카톡을 그 채팅과 함께 맨 앞으로 올려 한 번 더 시도하고 맨 앞을 돌려줍니다. `react --remove`는 늘 카톡을 잠깐 맨 앞으로 가져와 공감 칩을 실제 마우스로 한 번(검사를 거쳐) 클릭하고 바로 맨 앞을 돌려줍니다. 그동안 타자를 치지 마세요. 카톡이 맨 앞인 동안 친 글자는 채팅 입력창에 들어갑니다.
 - `edit`·`unsend`는 우클릭 메뉴로만 할 수 있어 실제 마우스를 약 2초 씁니다. 그동안 마우스를 움직이지 않습니다.
 - 닫힌 방을 열거나 대화 목록에서 방을 찾을 때도 잠깐 포커스를 가져갑니다.
 
@@ -845,7 +866,7 @@ macOS에서 세 명령이 예외입니다. `send-file`은 파일을 클립보드
 - **화면 설정(윈도우).** 픽셀로 찾는 명령(수정·삭제·방 정리·사진)은 기본 밝은 테마, 디스플레이 배율 100%에 맞춰져 있습니다.
 - **같은 제목.** 방은 정확한 제목으로 찾습니다. 이름이 같은 친구 두 명처럼 제목이 같은 방은 헷갈릴 수 있으니 카톡에서 이름을 다르게 바꿉니다.
 - **다른 사람과의 "모두에게서 삭제"**는 아직 시험하지 않았습니다. 메뉴 배치로만 확인했습니다.
-- **공감(리액션)**은 PC 카톡 메뉴에 없어서 지원하지 않습니다.
+- **답장·공감(`reply`, `react`)은 macOS 전용입니다.** 윈도우는 아직 지원하지 않아 `reply_unsupported`, `react_unsupported`가 납니다. 한 번 보낸 답장은 agent-kakao가 고치거나 지우지 않습니다. `react --remove`는 공감한 사람 목록에 한 종류, 한 사람(나)만 있을 때만 됩니다. 오픈채팅은 `답장` 대신 `댓글`만 줄 수 있고, 나와의 채팅에는 `리액션`이 없습니다.
 - **macOS.** 아래 명령은 아직 쓸 수 없고 오류 코드 `unsupported_on_macos`를 돌려줍니다: `leave`, `channels`, `leave --channel`, `leave-channels`. 방 나가기는 카톡에서 직접 하세요. 나가기 항목이 무엇을 묻는지 실제 방에서 확인하지 못해서 도구가 누르지 않습니다. `screenshot`은 되지만 명령을 실행하는 앱에 화면 기록 권한이 필요합니다(시스템 설정 → 개인정보 보호 및 보안 → 화면 기록). 권한이 없으면 `no_screen_recording` 오류가 납니다. `room`의 알림(`mute`)은 켜고 끄기가 모두 되고 고정(`pin`)은 고정만 되며, 둘 다 실제 방에서 확인했습니다. 고정 해제는 접근성으로는 할 수 없어 거부하니(`not_supported`) 카톡에서 직접 해제하세요. `room`의 읽음은 안 읽은 메시지가 없는 방에서 실제로 확인했습니다. 이때 카톡이 `읽음 처리` 항목을 꺼 두므로 아무것도 누르지 않고 `already_read: true`를 돌려줍니다. 안 읽은 방의 읽음과 숨김은 가짜 접근성 트리로만 시험했습니다. 나와의 채팅에는 `조용한 채팅방으로 보관` 항목이 없어 숨김을 거부합니다(`menu_not_found`). 카톡이 다른 Space에 있으면 포커스가 없는 채팅창은 보이지 않아서, 필요할 때 대화 목록에서 방을 다시 엽니다. `full`과 `photo`는 카톡을 맨 앞으로 가져와 실제 마우스로 한 번 클릭하므로 실행 중에는 마우스를 건드리지 마세요. 한 번 다시 시도해도 대상이 다른 창에 가려져 있으면 `click_blocked`, 화면이 잠겨 있으면 `screen_locked`로 멈추고, `photo`는 `screenshot`처럼 화면 기록 권한이 필요합니다. `send-file`은 카톡을 잠깐 맨 앞으로 가져오고(다른 Space에 있으면 화면이 그쪽으로 갔다 돌아올 수 있음) 클립보드를 씁니다. 클립보드의 글자는 끝나면 되돌리지만 이미지·서식 있는 글·파일 같은 다른 내용은 사라지고, 클립보드 관리 앱이나 유니버설 클립보드가 파일 참조를 기록할 수 있습니다. 이 세 명령을 뺀 macOS 명령은 클립보드, 마우스, 맨 앞 창을 건드리지 않습니다.
 - **카톡 업데이트.** 창 구조나 메뉴가 바뀌면 깨질 수 있습니다. 마지막으로 통과한 `selftest` 뒤로 카톡이 바뀌면 `status`가 알려줍니다.
 
@@ -863,7 +884,7 @@ macOS에서 세 명령이 예외입니다. `send-file`은 파일을 클립보드
 | `send_disabled` | 전송 스위치가 꺼짐(`"send_enabled": false`, 또는 방의 `"send": false`) | 사람이 설정을 바꿈. 수정·삭제·방 정리·나가기도 같은 스위치가 필요 |
 | `room_not_found` | 같은 제목의 방을 못 찾음 | 제목을 정확히 확인하고, 카톡 로그인 확인. 카톡은 컴퓨터 한 대만 로그인됩니다. 다른 PC나 Mac에서 로그인했다가 돌아오면 대화 목록이 비어 있고, 새 메시지가 온 방부터 다시 생깁니다. 폰에서 그 방에 메시지를 하나 보내면 됩니다 |
 | `room_ambiguous` | 같은 제목의 창이 여러 개 | 카톡에서 방 이름을 서로 다르게 바꿈 |
-| `input_not_empty` | 그 방 입력창에 쓰던 글이 있음 | 글을 보내거나 지운 뒤 다시 |
+| `input_not_empty` | 그 방 입력창에 쓰던 글이 있음(사람이 열어 둔 답장 띠도 포함) | 글을 보내거나 지우고 답장 띠를 닫은 뒤 다시 |
 | `rate_limited` | 분당 한도나 최소 간격에 걸림 | 잠시 뒤 다시 |
 | `duplicate_send` | 같은 글을 `duplicate_window_s`(60초) 안에 다시 보냄 | 이미 갔는지 확인. 정말 다시 보낼 거면 시간이 지난 뒤 |
 | `circuit_open` | 확인 안 된 전송이 연달아 나와 전송이 멈춤 | 카톡 창에서 실제로 갔는지 확인한 뒤 사람이 `agent-kakao reset` |
@@ -871,7 +892,15 @@ macOS에서 세 명령이 예외입니다. `send-file`은 파일을 클립보드
 | `busy` | 다른 agent-kakao 명령이 카톡을 쓰는 중 | 잠시 뒤 다시 |
 | `bubble_is_reply` | 마지막 내 메시지가 답장(인용) 말풍선 | 답장은 인용된 메시지가 대신 수정·삭제될 수 있어 막아 둠. 카톡에서 직접 |
 | `bubble_not_last` | 수정·삭제할 말풍선이 맨 아래가 아님(위로 스크롤했거나 새 메시지가 옴) | 채팅창을 맨 아래로 내리고 다시. `full`은 그냥 다시 실행 |
+| `bubble_mismatch` | 읽은 뒤 채팅이 바뀌었거나(`reply`·`react`는 같은 글·보낸 사람·날짜가 몇 개인지가 달라짐) 말풍선이 예상과 다름 | 다시 읽고 실행 |
 | `not_agent_message` | 마지막 메시지가 agent-kakao가 보낸 것이 아님 | 직접 쓴 메시지는 고치지 않으니 손으로 처리 |
+| `message_not_found` | `reply`·`react`: 불러온 메시지 중 `--to-text`(와 `--sender`·`--date`·`--time`)에 맞는 것이 없음 | `read`로 보이는 글인지 확인하고 모자라면 `history`로 더 불러옴. 여럿이 맞으면 오류가 아니라 `ambiguous`와 `candidates`로 돌아옴 |
+| `reply_unavailable` | 그 메시지의 메뉴에 `답장`이 없음(예: 오픈채팅은 `댓글`만 줌). 보낸 것 없음 | 카톡에서 직접 |
+| `reply_unverified` | 답장 띠에 대상 메시지가 보이지 않음. 보낸 것 없음 | 카톡 창을 확인하고 다시 |
+| `react_unavailable` | 메뉴에 `리액션`이 없거나(나와의 채팅에는 없음) 고르는 창에 그 종류가 없음 | 다른 방·다른 `--type`으로 |
+| `react_not_found` | `--remove`: 그 메시지에 내 공감이 없음 | 이미 뺐는지 카톡에서 확인 |
+| `react_remove_unavailable` | `--remove`: 다른 사람이나 여러 종류의 공감이 달려 있어 내 칩을 가려낼 수 없음 | 카톡에서 직접 뺌 |
+| `reply_unsupported`, `react_unsupported` | 윈도우: `reply`·`react`는 아직 macOS만 됨. 바꾼 것 없음 | 카톡에서 직접 |
 | `menu_not_found`, `menu_unexpected` | 우클릭 메뉴가 안 뜨거나 모양이 예상과 다름. 아무것도 누르지 않음 | 밝은 테마·배율 100%인지 확인. 수정은 너무 오래된 메시지일 수 있음. 아래 `AGENT_KAKAO_DEBUG` 참고 |
 | `safe_mode` | 안전 모드(또는 strict)가 켜져 있어 그 명령을 거부함 | 필요하면 사람이 터미널에서 `agent-kakao safe-mode off` |
 | `tool_not_in_profile` | MCP 서버가 작은 도구 묶음(`--tools read`·`send`, `mcp_tools`)으로 떠 있음 | 그 도구가 필요하면 `--tools all`로 띄움 |

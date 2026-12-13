@@ -171,8 +171,12 @@ wingetcreate update seunggabi.agent-kakao --version 1.4.0 --urls https://github.
 
 `server.json` at the repository root describes the server. The registry checks that the PyPI package belongs to this repository through the `mcp-name` line in README.md.
 
+The `mcp-registry` job in `release.yml` publishes it on every newest stable tag, after PyPI, logging in with the run's GitHub OIDC token, so no secret or setup is needed. The registry rejects a `description` longer than 100 characters.
+
+To publish by hand (a re-run, or a fix to `server.json` without a new release):
+
 ```powershell
-winget install modelcontextprotocol.mcp-publisher   # or download mcp-publisher from its releases
+winget install modelcontextprotocol.mcp-publisher   # or brew install mcp-publisher, or download it from its releases
 mcp-publisher login github
 mcp-publisher publish
 ```

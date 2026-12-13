@@ -52,7 +52,8 @@ def calls(tmp, queued):
         ("screenshot", {"alias": "a"}), ("style", {"alias": "a"}),
         ("room", {"alias": "a", "action": "read"}), ("photo", {"alias": "a"}), ("ocr", {"path": str(image)}),
         ("unread", {}), ("folders", {}), ("members", {"alias": "a"}), ("files", {}), ("safe_mode", {"action": "status"}),
-        ("skills", {"name": "kakao"}),
+        ("skills", {"name": "kakao"}), ("reply", {"alias": "a", "text": "알겠어요", "to_text": f"{EVIL} 내일까지"}),
+        ("react", {"alias": "a", "to_text": f"{EVIL} 내일까지 자료", "type": "like"}),
     ]
 
 
@@ -60,7 +61,7 @@ def calls(tmp, queued):
 MAY_FAIL = {"photo", "ocr"}
 # Results that must show the marker, so the check cannot pass by planting it nowhere.
 MUST_CARRY = {"status", "read", "history", "ask", "wait", "recent", "search", "missed", "todos", "stats", "digest",
-              "full", "unread", "folders", "members", "files", "rooms"}
+              "full", "unread", "folders", "members", "files", "rooms", "reply", "react"}
 
 
 def test_every_mcp_tool_marks_what_others_wrote():
@@ -96,6 +97,7 @@ def test_every_mcp_tool_marks_what_others_wrote():
             assert command not in cli.TRUSTED_OUTPUT, f"{command} is listed as trusted but shows others' text"
             assert isinstance(data, dict) and data.get("untrusted") is True, (name, args, data)
         assert MUST_CARRY <= carried, MUST_CARRY - carried
+        assert {x[0] for x in c.win.calls} >= {"reply_text", "react"}, "reply and react reached the window"
 
 
 def test_every_object_result_outside_the_trusted_list_is_marked():

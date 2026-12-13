@@ -1085,6 +1085,13 @@ def test_member_list_is_not_supported_yet():
     assert code(lambda: win.member_list(1)) == "member_list_unsupported"
 
 
+def test_reply_and_react_are_not_supported_yet():
+    win, world, _ = make()
+    assert windows.Win32.REACTIONS == (), "Bridge.react answers react_unsupported before reading the room"
+    assert code(lambda: win.reply_text(1, {"text": "x", "nth": 1, "of": 1}, "y")) == "reply_unsupported"
+    assert code(lambda: win.react(1, {"text": "x", "nth": 1, "of": 1}, "like")) == "react_unsupported"
+
+
 def test_folders_are_not_supported_yet_and_touch_nothing():
     win, world, _ = make([Room("가족", unread=1)])
     assert code(win.room_folders) == "folder_unsupported"

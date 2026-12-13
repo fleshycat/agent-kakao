@@ -507,6 +507,9 @@ class Win32:
         left, top, right, bottom = box
         if not ui.nothing_below(width, height, px, bottom, ui.pixel(px, width, 2, top)):
             raise KakaoError("bubble_not_last", "the chat is scrolled up or something is below your last bubble; scroll to the bottom")
+        if ui.has_divider(width, height, px, box):
+            raise KakaoError("bubble_is_reply", "your last message is a reply (or a long message), which is never "
+                             "edited or deleted here; nothing changed")
         x, y = lst.left + (left + right) // 2, lst.top + (top + bottom) // 2
         self._background = (lst.left + 40, y)
         scr.click(*self._background)  # clears the selection a read leaves, which changes the menu
@@ -1813,6 +1816,7 @@ class Win32:
                 chips = self._chips(hwnd, box, lst)
                 if not chips:
                     raise KakaoError("react_not_found", "this message has no reactions; nothing was changed")
+                pinned = scr.grab(*box)
                 who = self._who(hwnd, chips)
                 if who is None:
                     raise KakaoError("react_remove_unavailable", "who reacted could not be read; nothing was changed")
@@ -1822,6 +1826,10 @@ class Win32:
                     raise KakaoError("react_remove_unavailable", "other people or several kinds of reactions are on "
                                      "this message, so your chip cannot be told apart; take it off in KakaoTalk. "
                                      "Nothing was changed")
+                # The who-reacted window came and went: the strip must still be where it was read, or the click
+                # would land on another message's chip and add a reaction there.
+                if scr.grab(*box) != pinned or self._chips(hwnd, box, lst) != chips:
+                    raise KakaoError("bubble_mismatch", "the chat moved before the click; nothing was changed")
                 (a, b), cy = chips[0][0], chips[1]
                 scr.click((a + b) // 2, cy)
                 clicked = True

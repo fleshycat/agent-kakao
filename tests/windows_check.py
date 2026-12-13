@@ -1158,6 +1158,26 @@ def test_who_reacted_counts_kinds_people_and_your_badge():
     assert ui.who_reacted(300, 450, bytes(im[2])) == {"kinds": 2, "people": 2, "me": True}
 
 
+def test_who_reacted_needs_a_whole_badge_not_a_dark_glyph():
+    from agent_kakao import ui
+    im = img(300, 450, (255, 255, 255))
+    paint(im, 26, 68, 49, 92, (54, 195, 255))
+    paint(im, 20, 144, 48, 172, (200, 180, 160))
+    paint(im, 58, 150, 60, 165, (92, 82, 74))  # the edge of a name's glyph in about that grey
+    assert ui.who_reacted(300, 450, bytes(im[2]))["me"] is False
+
+
+def test_has_divider_tells_a_reply_bubble():
+    from agent_kakao import ui
+    im = img(300, 120)
+    paint(im, 100, 10, 280, 90, (0, 229, 254))
+    for x in range(110, 270, 12):
+        paint(im, x, 20, x + 5, 30, (0, 0, 0))  # text
+    assert not ui.has_divider(300, 120, bytes(im[2]), (100, 10, 279, 89))
+    paint(im, 108, 50, 272, 51, (0, 207, 229))  # the line under a quote
+    assert ui.has_divider(300, 120, bytes(im[2]), (100, 10, 279, 89))
+
+
 class Scr:
     def __init__(self):
         self.clicks, self.keys = [], []
@@ -1265,10 +1285,17 @@ def test_react_remove_clicks_the_chip_only_when_you_alone_reacted():
         assert scr.clicks == []
     win, scr, _ = stubbed(_find_message=lambda h, t, w: FOUND, _chips=lambda h, b, l: None)
     assert code(lambda: win.react(7, TARGET, None)) == "react_not_found"
-    chips = iter([strip, None])  # the strip goes away after the click
+    chips = iter([strip, strip, None])  # read, read again right before the click, gone after it
     win, scr, _ = stubbed(_find_message=lambda h, t, w: FOUND, _chips=lambda h, b, l: next(chips),
                           _who=lambda h, c: {"kinds": 1, "people": 1, "me": True})
     assert win.react(7, TARGET, None) == {"verified": True} and scr.clicks == [(25, 300, False)]
+
+
+def test_react_remove_refuses_when_the_strip_moved_while_reading_who():
+    strips = iter([([(10, 40), (45, 68), (72, 95)], 300), ([(10, 40), (45, 68), (72, 95)], 324)])
+    win, scr, _ = stubbed(_find_message=lambda h, t, w: FOUND, _chips=lambda h, b, l: next(strips),
+                          _who=lambda h, c: {"kinds": 1, "people": 1, "me": True})
+    assert code(lambda: win.react(7, TARGET, None)) == "bubble_mismatch" and scr.clicks == []
 
 
 def test_react_add_stops_when_the_picker_does_not_open():

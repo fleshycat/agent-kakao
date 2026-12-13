@@ -172,6 +172,22 @@ def bubbles(width, height, bgra):
     return found
 
 
+def has_divider(width, height, bgra, box):
+    """True when an own bubble holds a thin line a shade darker than itself across most of its width: the line under
+    a reply's quote (also under a long message's preview, so a long message reads as one too, which only refuses)."""
+    left, top, right, bottom = box
+    inner = range(left + 8, right - 8)
+    if len(inner) < 20:
+        return False
+    from collections import Counter
+    base = Counter(pixel(bgra, width, x, y) for y in range(top + 2, bottom - 2, 3) for x in inner).most_common(1)[0][0]
+    for y in range(top + 4, bottom - 3):
+        darker = sum(1 for x in inner if is_own_bubble(*(px := pixel(bgra, width, x, y))) and 10 <= base[1] - px[1] <= 40)
+        if darker >= 0.8 * len(inner):
+            return True
+    return False
+
+
 def reaction_chips(width, bgra, y, background):
     """The pills under a message with reactions, on one pixel row: one chip per kind, then the add button and the
     who-reacted button, two small round buttons close together. Returns [(left, right)] or None when the row is not
@@ -245,11 +261,11 @@ def who_reacted(width, height, bgra):
         on = any(not white(pixel(bgra, width, x, y)) for x in range(18, 48, 2))
         if on:
             run += 1
-            badges += any(all(abs(a - b) <= 14 for a, b in zip(pixel(bgra, width, x, y), (92, 82, 74)))
+            badges += sum(all(abs(a - b) <= 14 for a, b in zip(pixel(bgra, width, x, y), (92, 82, 74)))
                           for x in range(50, 80))
         else:
             if run >= 20:
-                people.append(badges > 0)
+                people.append(badges >= 60)  # the badge is a filled disc (~110 px); a name's glyph edge is a few
             run, badges = 0, 0
     return {"kinds": kinds, "people": len(people), "me": any(people)}
 

@@ -47,7 +47,7 @@ Every command prints one JSON envelope like this, or an error with `code`, `mess
 | Catch up | `missed` (since my last message), `unread` (rooms with unread messages, without opening them), `digest` (per-room overview), `todos` (promises and deadlines, `--ics` for calendars) |
 | Room list and members (macOS) | `folders` (chat-list folders and unread counts), `rooms --folder 안읽음` (that folder's rooms, unopened), `members` (a group room's members, owner and staff) |
 | Search and logs | `search` (`--rank` for BM25), `stats`, `export` (Markdown or JSONL), `style` (how I write in a room) |
-| Send | `send` (`--dry-run`, `--op-id`), `send-file`, `ask`, `wait`, `reply` and `react` (macOS), `edit`, `unsend`, `schedule`, queue while locked |
+| Send | `send` (`--dry-run`, `--op-id`), `send-file`, `ask`, `wait`, `reply` and `react`, `edit`, `unsend`, `schedule`, queue while locked |
 | Automate | `watch` (keywords, a hook command, an NDJSON or webhook live feed, `--since-last`), `autoreply` (rules, a hook writes the reply, approval by default) |
 | Media | `files` (what KakaoTalk saved), `screenshot`, `photo` (both take `--ocr`), `ocr` |
 | Organize | `room` (read, mute, pin, hide from the chat list), `leave`, `leave-channels` (experimental: channel rooms, by age) |
@@ -277,8 +277,8 @@ Prompts are in Korean because that is how most people talk to their agent about 
 | "내일 9시에 나한테 보내줘" | `schedule me --stdin --at 2026-11-30T09:00` |
 | "이 PDF 나한테 보내줘" | `send-file me C:\...\report.pdf` |
 | "방금 보낸 거 오타 고쳐줘" | `edit me "고친 내용"` |
-| "엄마가 한 그 말에 답장해" | `reply family "..." --to-text "<that message>" --sender 엄마` (macOS) |
-| "그 메시지에 체크 눌러줘" | `react family --to-text "<that message>" --type check` (macOS) |
+| "엄마가 한 그 말에 답장해" | `reply family "..." --to-text "<that message>" --sender 엄마` |
+| "그 메시지에 체크 눌러줘" | `react family --to-text "<that message>" --type check` |
 | "공지방 마지막 긴 공지 전체 내용 읽어줘" | `full work` |
 | "가족방 알림 꺼줘" | `room family mute` |
 | "30분 동안 '급함' 들어오면 알려줘" | `watch --keywords 급함 --duration 1800` |
@@ -344,7 +344,7 @@ agent-kakao unsend me --everyone           # about 5 minutes to delete for every
 
 Only the message agent-kakao sent last can change, and only while it is still the room's last message. `ask` waits for another person, so in your own chat it only times out.
 
-`reply` sends one message as a reply (인용 답장) quoting one loaded message, and `react` puts a reaction (공감) on it, or takes yours off with `--remove`. macOS only. `--to-text` is required: the message's whole text, or a part of it that only one loaded message has (a whole-text match wins over a partial one). `--sender` (the name as `read` shows it; your own messages are `(나)`), `--date` (`2026-12-13` or `2026년 12월 13일`) and `--time` (`오후 2:01` or `14:01`) narrow it and are optional, because some messages have no date line or an inexact time. A filter never matches a message that lacks that value. Only loaded messages count: `read` shows them, and `history` loads older ones. `--type` is one of `heart` (사랑), `like` (엄지척), `check` (체크), `smile` (웃음), `wow` (놀라움), `sad` (슬픔).
+`reply` sends one message as a reply (인용 답장) quoting one loaded message, and `react` puts a reaction (공감) on it, or takes yours off with `--remove`. `--to-text` is required: the message's whole text, or a part of it that only one loaded message has (a whole-text match wins over a partial one). `--sender` (the name as `read` shows it; your own messages are `(나)`), `--date` (`2026-12-13` or `2026년 12월 13일`) and `--time` (`오후 2:01` or `14:01`) narrow it and are optional, because some messages have no date line or an inexact time. A filter never matches a message that lacks that value. Only loaded messages count: `read` shows them, and `history` loads older ones. `--type` is one of `heart` (사랑), `like` (엄지척), `check` (체크), `smile` (웃음), `wow` (놀라움), `sad` (슬픔).
 
 ```bash
 agent-kakao reply family "응, 7시에 보자" --to-text "저녁 몇 시에 볼까?" --sender 엄마
@@ -354,7 +354,7 @@ agent-kakao react family --to-text "저녁 몇 시에 볼까?" --remove
 
 When several messages fit, nothing is sent or changed. The result is ok with `"ambiguous": true`, `"candidates": [{date, time, sender, text}, ...]` and `"sent": false` (`reply`) or `"reacted": false` (`react`); narrow with `--sender`, `--date` or `--time` and run it again. If none fits, the error is `message_not_found`. `reply` returns `{"sent": true, "verified": true, "reply_to": {...}, "is_reply": true}` (`is_reply`: the new message was read back as a reply); `--dry-run` shows `reply_to` and `would_send` and sends nothing. `react` returns `{"reacted": true, "removed": false, "type": "check", "to": {...}, "verified": true}`; with `--remove` it is `"reacted": false, "removed": true, "type": null`. `verified` comes from the message's who-reacted list; when it is false a `note` says to check KakaoTalk.
 
-Both sit behind the allowlist, `send_enabled`, the room's `send` switch and the room's `approve` dialog (which shows the quoted message). `reply` passes every gate `send` does: `max_chars`, signature, duplicate window, rate limits and the unconfirmed-send circuit. Both are refused in strict safe mode (`safe-mode strict`), like `send`; plain safe mode allows them, and `reply --dry-run` is always allowed. They are the MCP tools `kakao_reply` and `kakao_react`, in the `all` profile only. Results are `untrusted` (they carry other people's text). A sent reply stays: agent-kakao never edits or unsends one (`bubble_is_reply`). `react --remove` works only when the message's who-reacted list shows one kind with exactly one person, you. Picking a kind you already put there changes nothing; in rooms where KakaoTalk lets one person put several kinds, another `--type` is added beside the first. Open-chat rooms may offer 댓글 instead of 답장. Windows is not supported yet.
+Both sit behind the allowlist, `send_enabled`, the room's `send` switch and the room's `approve` dialog (which shows the quoted message). `reply` passes every gate `send` does: `max_chars`, signature, duplicate window, rate limits and the unconfirmed-send circuit. Both are refused in strict safe mode (`safe-mode strict`), like `send`; plain safe mode allows them, and `reply --dry-run` is always allowed. They are the MCP tools `kakao_reply` and `kakao_react`, in the `all` profile only. Results are `untrusted` (they carry other people's text). A sent reply stays: agent-kakao never edits or unsends one (`bubble_is_reply`). `react --remove` works only when the message's who-reacted list shows one kind with exactly one person, you. Picking a kind you already put there changes nothing; in rooms where KakaoTalk lets one person put several kinds, another `--type` is added beside the first. Open-chat rooms may offer 댓글 instead of 답장. On Windows `reply` and `react` drive the message's right-click menu with the real mouse and keys, and can take tens of seconds. The target is found by its text alone, so a text that appears more than once in the loaded chat is refused (`bubble_mismatch`), and it has to lie within six pages of the newest message. Menu labels are read with Windows OCR (Korean). Leave the mouse and keyboard alone while it runs.
 
 A build notification from PowerShell:
 
@@ -605,7 +605,7 @@ Three macOS commands go beyond that. `send-file` puts the file on the clipboard,
 
 | No focus needed (fine while you work) | Takes the mouse or focus for a few seconds |
 |---|---|
-| `read`, `history`, `recent`, `missed`, `digest`, `search`, `todos`, `stats`, `export`, `style`, `files`, `screenshot`, `status` | `send` (~0.5 s), `send-file`, `edit` and `unsend` (~2 s), `react --remove`, `full`, `photo`, `room`, `unread`, `leave` |
+| `read`, `history`, `recent`, `missed`, `digest`, `search`, `todos`, `stats`, `export`, `style`, `files`, `screenshot`, `status` | `send` (~0.5 s), `send-file`, `edit` and `unsend` (~2 s), `reply` and `react` on Windows, `react --remove`, `full`, `photo`, `room`, `unread`, `leave` |
 | | minutes: `channels`, `leave-channels` (run them when the PC is idle) |
 
 Leave the mouse alone while a command in the right column runs. On macOS only `send-file`, `full` and `photo` take the front for a moment, and `full` and `photo` click once with the real mouse (no keys, see [On macOS](#on-macos)); every other command runs in the background. The exceptions are `reply`, `react --type` and `react --remove`: `reply` and `react --type` use Accessibility actions only (no mouse, no keys). When a message's menu does not open (the chat window is covered by another window or not settled), KakaoTalk is brought to the front with that chat raised, tried once more, and the front is given back. `react --remove` always brings KakaoTalk to the front for a moment and makes one real, guarded mouse click on the reaction chip, then gives the front back at once; do not type during it, because keys typed while KakaoTalk is in front land in the chat's input box.
@@ -620,7 +620,7 @@ Leave the mouse alone while a command in the right column runs. On macOS only `s
 - **Korean UI.** Dates and times are parsed from the Korean UI (`2026년 11월 29일`, `오후 2:01`), drafts are detected by the Korean input placeholders, and the main window is found by `카카오톡` or `KakaoTalk`. With another UI language, date-based commands find nothing and sends stop with `input_not_empty`.
 - **Display (Windows).** Pixel-based commands are tuned for the default light theme at 100% display scale.
 - **Media.** Received photos stay in KakaoTalk's encrypted cache, which this tool does not decrypt; save them in KakaoTalk, then `files` lists them.
-- **Reply and react are macOS only.** On Windows `reply` and `react` answer `reply_unsupported` and `react_unsupported`; nothing is changed. A sent reply stays (agent-kakao never edits or unsends one). `react --remove` works only when the who-reacted list shows one kind with one person, you. Open-chat rooms may offer 댓글 instead of 답장, and your own chat (나와의 채팅) has no 리액션.
+- **Reply and react work on macOS and Windows.** On Windows the target's text must appear only once in the loaded chat (checked on KakaoTalk 26.10.0.5364, Windows 11). A sent reply stays (agent-kakao never edits or unsends one). `react --remove` works only when the who-reacted list shows one kind with one person, you. Open-chat rooms may offer 댓글 instead of 답장, and your own chat (나와의 채팅) has no 리액션.
 - **Same titles.** Rooms are matched by exact title; two chats with the same title can be confused.
 - **Channel rooms** do not show up in the chat-list search. `channels`, `leave --channel` and `leave-channels` reach them through the 채널 filter chip and need `"experimental": true`.
 - **Edit and delete** work only on the room's last message, and only when it is the message agent-kakao sent or edited last. Your hand-typed messages are never touched. "Delete for everyone" is offered by KakaoTalk for about 5 minutes and has not been tested with another person yet.
@@ -653,7 +653,7 @@ Start with `agent-kakao status` (KakaoTalk version, open windows, unconfirmed se
 | `react_unavailable` | the menu has no 리액션 (your own chat has none) or the picker did not offer that kind |
 | `react_not_found` | `--remove`: you have no reaction on that message |
 | `react_remove_unavailable` | `--remove`: other people or several kinds of reactions are on the message, so your chip cannot be told apart; take it off in KakaoTalk |
-| `reply_unsupported`, `react_unsupported` | Windows: `reply` and `react` are macOS only for now; nothing was changed |
+| `reply_unsupported`, `react_unsupported` | this backend cannot reply or react; nothing was changed |
 | `bubble_mismatch` | a message bubble was not what was expected, or the chat changed since it was read (`reply` / `react`: the count of identical messages differs); read again |
 | `menu_not_found`, `menu_unexpected` | a KakaoTalk menu did not look as expected, so nothing was clicked. Set `AGENT_KAKAO_DEBUG` to a folder (`$env:AGENT_KAKAO_DEBUG = "C:\kakao-debug"`) and run again to save screenshots of unknown menus for an issue |
 | `bubble_is_reply` | your last message is a reply; replies are never edited or deleted here (the quoted message could be hit). Do it in KakaoTalk |

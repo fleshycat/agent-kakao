@@ -507,6 +507,9 @@ class Win32:
         left, top, right, bottom = box
         if not ui.nothing_below(width, height, px, bottom, ui.pixel(px, width, 2, top)):
             raise KakaoError("bubble_not_last", "the chat is scrolled up or something is below your last bubble; scroll to the bottom")
+        if ui.has_divider(width, height, px, box):
+            raise KakaoError("bubble_is_reply", "your last message is a reply (or a long message), which is never "
+                             "edited or deleted here; nothing changed")
         x, y = lst.left + (left + right) // 2, lst.top + (top + bottom) // 2
         self._background = (lst.left + 40, y)
         scr.click(*self._background)  # clears the selection a read leaves, which changes the menu
@@ -1539,14 +1542,356 @@ class Win32:
     # to Win32 (owner-drawn lists, no text). Not implemented yet.
     member_list_supported = False  # Bridge checks this before opening the room
 
-    # Replying to a message and reacting to one go through the message's own menu, which is only driven on macOS.
-    REACTIONS = ()
+    # --- replying to one message and reacting to it (see docs/BACKEND.md, "Windows: reply and react") ---
+    # The message list is owner-drawn: no text, no rows in UIA. A message is found by its bubble's colour and read
+    # back by right-clicking its row, closing the menu and copying the row KakaoTalk then has selected. Menu items are
+    # read with Windows OCR, and each step is checked by what it opens (reply mode, the picker), never assumed.
+
+    REACTIONS = PICKER_KINDS = ("heart", "like", "check", "smile", "wow", "sad")
+    SCAN_PAGES = 6  # PageUp steps searched for the target above the newest message
+    REPLY_PLACEHOLDER = "답장 메시지 입력"
+
+    def _key_to(self, control, vk):
+        self.u.PostMessageW(control, self.WM_KEYDOWN, vk, 1)
+        time.sleep(0.05)
+        self.u.PostMessageW(control, self.WM_KEYUP, vk, 1 | 0xC0000000)
+
+    def _replying(self, hwnd):
+        """Reply mode moves the input box right of a reply arrow (14 -> 34 px from the list's left edge), typed text
+        or not, so a reply bar a person opened is seen even when the box holds their draft."""
+        return self._rect(self._child(hwnd, EDIT_CLASS)).left - self._rect(self._child(hwnd, LIST_CLASS)).left >= 25
+
+    def _menu(self, hwnd):
+        found = self._process_windows(hwnd, "EVA_Menu")
+        return found[0] if len(found) == 1 else None
+
+    def _popups(self, hwnd):
+        """Windows this chat window owns: the reaction picker (it holds a search Edit) or the who-reacted list."""
+        return [h for h in self._process_windows(hwnd, "EVA_Window") if self._owner(h) == hwnd]
+
+    def _has_edit(self, hwnd):
+        return any(self._text(self.u.GetClassNameW, h) == "Edit" for h in self._children(hwnd))
+
+    def _wait_for(self, fn, limit=2.0):
+        deadline = time.time() + limit
+        while True:
+            if found := fn():
+                return found
+            if time.time() > deadline:
+                return None
+            time.sleep(0.1)
+
+    def _close_menu(self, hwnd):
+        """Escape closes an open menu. With nothing open Escape closes the chat window, so it is pressed only then."""
+        if self._menu(hwnd):
+            self._screen()[1].press(0x1B)
+            self._wait_for(lambda: not self._menu(hwnd), 1.0)
+
+    def _open_menu(self, hwnd, x, y):
+        """Right-click (x, y) and return the menu when it is a message's menu. Off a message's row the list opens a
+        one-item menu (전체 선택) instead, which selects nothing: it is closed and None returned, so a copy after it
+        cannot hand back an older selection."""
+        ui, scr = self._screen()
+        if self.u.GetForegroundWindow() != hwnd:
+            raise self._focus_failed("the chat window lost the foreground; no click was made")
+        scr.click(x, y, right=True)
+        menu = self._wait_for(lambda: self._menu(hwnd), 1.0)
+        if menu:
+            rect = self._rect(menu)
+            if rect.bottom - rect.top < 100:
+                self._close_menu(hwnd)
+                return None
+        return menu
+
+    def _copy_row(self, hwnd, x, y):
+        """The text of the message whose row holds (x, y): right-click selects that row, Escape closes the menu,
+        Ctrl+C copies the row. None when no menu opened (a date line, a notice) or nothing was copied."""
+        if not self._open_menu(hwnd, x, y):
+            return None
+        self._close_menu(hwnd)
+        self._set_clip(None)
+        self._post_ctrl(self._child(hwnd, LIST_CLASS), ord("C"))
+        for _ in range(10):
+            time.sleep(0.05)
+            if (copied := self._get_clip()) is not None:
+                return "\n".join(line.strip() for line in copied.replace("\r\n", "\n").split("\n")).strip()
+        return None
+
+    def _find_message(self, hwnd, target, what):
+        """Where the target message (Bridge's {date, sender, text, nth, of}) sits on screen: (x, y, box, list rect,
+        snap), with (x, y) a spot on its row beside the bubble, box its bubble in screen pixels and snap the list's
+        pixels right after its row was copied, to tell later whether anything moved.
+        The chat is read again first: the count of loaded messages with that sender, date and text must still be
+        `of` (else bubble_mismatch). A copied row carries only the text, so the text has to appear once in the whole
+        loaded chat, whoever sent it; a repeated text is refused rather than told apart by position.
+        ponytail: unique text only, and the target must lie within SCAN_PAGES pages of the bottom."""
+        messages = parse(self.read_raw(hwnd))
+        same = [m for m in messages if (m["sender"], m["date"]) == (target["sender"], target["date"])
+                and same_text(m["text"], target["text"])]
+        if len(same) != target["of"] or not 1 <= target["nth"] <= len(same):
+            raise KakaoError("bubble_mismatch", f"the chat changed since it was read; nothing {what}. Read it again")
+        if sum(1 for m in messages if same_text(m["text"], target["text"])) != 1:
+            raise KakaoError("bubble_mismatch", f"this text appears more than once in the chat, and on Windows a "
+                             f"message is told apart only by its text; nothing {what}")
+        ui, scr = self._screen()
+        if not self._focus(hwnd, self._child(hwnd, EDIT_CLASS)):
+            raise self._focus_failed(f"could not bring the chat window forward; nothing {what}")
+        control = self._child(hwnd, LIST_CLASS)
+        self._key_to(control, 0x23)  # End: start from the newest message
+        time.sleep(0.6)
+        lst = self._rect(control)
+        scr.click(lst.left + 6, (lst.top + lst.bottom) // 2)  # clears the select-all the read left; no avatar there
+        time.sleep(0.2)
+        for _ in range(self.SCAN_PAGES):
+            width, height, px = scr.grab(lst.left, lst.top, lst.right, lst.bottom)
+            found = ui.bubbles(width, height, px)
+            for kind, left, top, right, bottom in found:
+                if bottom - top < 26 and any(0 <= top - b <= 12 for _, _, t, _, b in found):
+                    continue  # a reaction strip's white chip right under its bubble, not a message
+                # Beside the bubble, where its time is drawn: still its row, never the bubble itself (a link, a
+                # photo, a chip). Far from the bubble the click falls outside the row.
+                x = lst.left + (left - 8 if kind == "own" else min(right + 12, width - 20))
+                y = lst.top + (top + bottom) // 2
+                if same_text(self._copy_row(hwnd, x, y) or "", target["text"]):
+                    # The scan took a while: a message that came in since could repeat the text or move the rows.
+                    # The chat is read again and the bubble found again on a fresh capture, at the same row.
+                    again = parse(self.read_raw(hwnd))
+                    if sum(1 for m in again if same_text(m["text"], target["text"])) != 1:
+                        raise KakaoError("bubble_mismatch", f"the chat changed while the message was looked for; "
+                                         f"nothing {what}")
+                    scr.click(lst.left + 6, (lst.top + lst.bottom) // 2)
+                    time.sleep(0.2)
+                    snap = scr.grab(lst.left, lst.top, lst.right, lst.bottom)
+                    if (kind, left, top, right, bottom) not in ui.bubbles(*snap):
+                        raise KakaoError("bubble_mismatch", f"the chat moved while the message was looked for; "
+                                         f"nothing {what}")
+                    return x, y, (lst.left + left, lst.top + top, lst.left + right, lst.top + bottom), lst, snap
+            self._key_to(control, 0x21)  # PageUp
+            time.sleep(0.6)
+        raise KakaoError("bubble_not_found", f"the message was not found within {self.SCAN_PAGES} pages of the "
+                         f"newest; nothing {what}")
+
+    def _menu_item(self, hwnd, words, what):
+        """The screen point of the open menu's item whose OCR'd label holds one of `words` (spaces ignored), or None.
+        The menu is drawn, so its labels are read at 4x; a misread label is a refusal, not a guess."""
+        from . import ocr
+        import tempfile
+        menu = self._menu(hwnd)
+        if not menu:
+            return None
+        rect, (ui, scr) = self._rect(menu), self._screen()
+        width, height, px = scr.grab(rect.left, rect.top, rect.right, rect.bottom, 4)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "menu.png")
+            pathlib.Path(path).write_bytes(ui.png_bytes(width, height, px))
+            try:
+                lines = ocr.recognize(path)["lines"]
+            except KakaoError as e:
+                self._close_menu(hwnd)
+                raise KakaoError(e.code, f"the menu could not be read ({e}); nothing {what}") from e
+        hits = [line for line in lines if line.get("box") and any(word in line["text"].replace(" ", "") for word in words)]
+        if len(hits) != 1:
+            return None
+        x, y, _, h = hits[0]["box"]
+        return rect.left + 30, rect.top + int((y + h / 2) / 4)
+
+    def _menu_on(self, hwnd, found, words, unavailable, what):
+        """Open the target's menu and return the point of its item labelled with one of `words`. The list must look
+        exactly as it did when the row was copied (so the click lands on that row), and the same again after the
+        labels were read (so nothing moved while the menu was open); else bubble_mismatch, with the menu closed."""
+        x, y, box, lst, snap = found
+        scr = self._screen()[1]
+        area = (lst.left, lst.top, lst.right, lst.bottom)
+        if scr.grab(*area) != snap:
+            raise KakaoError("bubble_mismatch", f"the chat moved after the message was found; nothing {what}")
+        if not self._open_menu(hwnd, x, y):
+            raise KakaoError("menu_not_found", f"the message menu did not open; nothing {what}")
+        opened = scr.grab(*area)
+        spot = self._menu_item(hwnd, words, what)
+        if not spot:
+            self._close_menu(hwnd)
+            raise KakaoError(unavailable[0], f"{unavailable[1]}; nothing {what}")
+        if scr.grab(*area) != opened:
+            self._close_menu(hwnd)
+            raise KakaoError("bubble_mismatch", f"the chat moved while the menu was open; nothing {what}")
+        if not self._menu(hwnd):  # a click with the menu gone would land on the list (a link, a photo)
+            raise KakaoError("menu_not_found", f"the message menu closed before its item was clicked; nothing {what}")
+        return spot
+
+    def _leave_reply(self, hwnd):
+        """Leave reply mode with Escape (it keeps typed text), pressed only while reply mode shows (at most twice: a
+        popup may take the first), then empty the box: it was empty when the call began, so anything in it now is
+        this call's. A reply bar left behind would turn the next send into a reply."""
+        try:
+            for _ in range(2):
+                if self._replying(hwnd) and self._focus(hwnd, self._child(hwnd, EDIT_CLASS)):
+                    self._escape()
+                    time.sleep(0.2)
+            edit = self._child(hwnd, EDIT_CLASS)
+            if self._input_text(edit) not in INPUT_PLACEHOLDERS + (self.REPLY_PLACEHOLDER,):
+                empty = ctypes.create_unicode_buffer("")
+                self.u.SendMessageW(edit, self.WM_SETTEXT, 0, ctypes.addressof(empty))
+        except KakaoError:
+            pass
+
+    def _restore(self, hwnd, previous_clip, previous_window, cursor, done):
+        try:
+            self._set_clip(previous_clip)
+        except KakaoError:
+            if not done:  # after Enter or a reaction click an error would invite a repeat
+                raise
+        finally:
+            self._screen()[1].move(*cursor)
+            if previous_window and previous_window != hwnd:
+                self.u.SetForegroundWindow(previous_window)
 
     def reply_text(self, hwnd, target, text):
-        raise KakaoError("reply_unsupported", "replying to a message works on macOS only for now; nothing was sent")
+        """Send text as a reply (인용 답장) to the target message. The menu's 답장 only opens the reply bar, which
+        Escape undoes; Enter is pressed only while reply mode shows and the box holds exactly text. The bar's quote is
+        drawn and cannot be read exactly, so the target is pinned before: its row is copied and matched, the menu is
+        opened on that same row, and the bubble's pixels must not have moved in between."""
+        edit = self.check_input(hwnd)  # also refuses a reply bar a person opened: its empty box reads the placeholder
+        if self._replying(hwnd):
+            raise KakaoError("input_not_empty", "a reply bar is open in this chat; it is never overwritten")
+        self._guard_clipboard()
+        ui, scr = self._screen()
+        previous_clip, previous_window, cursor = self._get_clip(), self.u.GetForegroundWindow(), scr.cursor()
+        entered = False
+        try:
+            found = self._find_message(hwnd, target, "was sent")
+            spot = self._menu_on(hwnd, found, ("답장",), ("reply_unavailable", "this message's menu has no 답장 (an "
+                                 "open chat offers 댓글 instead)"), "was sent")
+            scr.click(*spot)
+            try:
+                if not self._wait_for(lambda: self._replying(hwnd) and self._input_text(edit) == self.REPLY_PLACEHOLDER):
+                    raise KakaoError("reply_unverified", "reply mode did not open; nothing was sent")
+                self._set_clip(text)
+                if not self._focus(hwnd, edit):
+                    raise self._focus_failed("could not focus the input box; nothing was sent")
+                self.u.keybd_event(self.VK_CONTROL, 0, 0, 0)
+                self._tap(ord("V"))
+                self.u.keybd_event(self.VK_CONTROL, 0, 2, 0)
+                time.sleep(0.25)
+                if self._input_text(edit) != text or self.u.GetForegroundWindow() != hwnd or not self._replying(hwnd):
+                    raise KakaoError("paste_mismatch", "the input box or the reply bar did not match; nothing was sent")
+                self._tap(self.VK_RETURN)
+                entered = True
+                time.sleep(0.3)
+            except BaseException:
+                if not entered:
+                    self._leave_reply(hwnd)
+                raise
+        finally:
+            self._restore(hwnd, previous_clip, previous_window, cursor, entered)
+
+    def _chips(self, hwnd, box, lst):
+        """The reaction strip under a bubble: ([(left, right)] in screen x, y) or None when it has no reactions."""
+        ui, scr = self._screen()
+        left, bottom = lst.left, box[3]
+        width, height, px = scr.grab(left, bottom, lst.right, min(bottom + 40, lst.bottom))
+        background = ui.pixel(px, width, 4, height // 2)
+        rows = [(y, found) for y in range(2, height) if (found := ui.reaction_chips(width, px, y, background))]
+        if not rows:
+            return None
+        y, found = rows[len(rows) // 2]
+        return [(left + a, left + b) for a, b in found], bottom + y
+
+    def _who(self, hwnd, chips):
+        """Open the who-reacted list from the strip's last button, read it and close it again. None if unreadable."""
+        ui, scr = self._screen()
+        (a, b), y = chips[0][-1], chips[1]
+        before = set(self._popups(hwnd))
+        scr.click((a + b) // 2, y)
+        who = self._wait_for(lambda: next((h for h in self._popups(hwnd) if h not in before), None))
+        if not who:
+            return None
+        time.sleep(0.4)
+        try:
+            if self._has_edit(who):
+                return None  # the picker, not the list
+            return ui.who_reacted(*ui.window_capture(who))
+        finally:
+            if self.u.GetForegroundWindow() == who:
+                scr.press(0x1B)
+            self._wait_for(lambda: not self.u.IsWindowVisible(who), 1.0)
 
     def react(self, hwnd, target, kind):
-        raise KakaoError("react_unsupported", "reactions work on macOS only for now; nothing was changed")
+        """Put the reaction `kind` on the target message, or with kind None take yours off. Returns {"verified":
+        bool}, read from the who-reacted list (adding) or from the reaction strip going away (removing).
+        Adding: the menu's 리액션 must open the picker, whose 기본 row is found by its colours and clicked at the
+        kind's column. Removing is a click on the reaction chip, done only when the strip holds one kind and the list
+        shows one person, you; a click on someone else's chip would add a reaction instead."""
+        if kind is not None and kind not in self.PICKER_KINDS:
+            raise KakaoError("invalid_args", f"the reaction must be one of {', '.join(self.PICKER_KINDS)}")
+        self.check_input(hwnd)
+        if self._replying(hwnd):
+            raise KakaoError("input_not_empty", "a reply bar is open in this chat; nothing was changed")
+        self._guard_clipboard()
+        ui, scr = self._screen()
+        previous_clip, previous_window, cursor = self._get_clip(), self.u.GetForegroundWindow(), scr.cursor()
+        clicked = False
+        try:
+            found = self._find_message(hwnd, target, "was changed")
+            box, lst = found[2], found[3]
+            if kind is None:
+                if scr.grab(lst.left, lst.top, lst.right, lst.bottom) != found[4]:
+                    raise KakaoError("bubble_mismatch", "the chat moved after the message was found; nothing was changed")
+                chips = self._chips(hwnd, box, lst)
+                if not chips:
+                    raise KakaoError("react_not_found", "this message has no reactions; nothing was changed")
+                pinned = scr.grab(*box)
+                who = self._who(hwnd, chips)
+                if who is None:
+                    raise KakaoError("react_remove_unavailable", "who reacted could not be read; nothing was changed")
+                if not who["me"]:
+                    raise KakaoError("react_not_found", "your reaction is not on this message; nothing was changed")
+                if who["kinds"] != 1 or who["people"] != 1 or len(chips[0]) != 3:
+                    raise KakaoError("react_remove_unavailable", "other people or several kinds of reactions are on "
+                                     "this message, so your chip cannot be told apart; take it off in KakaoTalk. "
+                                     "Nothing was changed")
+                # The who-reacted window came and went: the strip must still be where it was read, or the click
+                # would land on another message's chip and add a reaction there.
+                if scr.grab(*box) != pinned or self._chips(hwnd, box, lst) != chips:
+                    raise KakaoError("bubble_mismatch", "the chat moved before the click; nothing was changed")
+                (a, b), cy = chips[0][0], chips[1]
+                scr.click((a + b) // 2, cy)
+                clicked = True
+                time.sleep(0.8)
+                try:
+                    _, _, box, lst, _ = self._find_message(hwnd, target, "was changed")
+                    return {"verified": self._chips(hwnd, box, lst) is None}
+                except Exception:  # after the click an error would invite a repeat, which puts it back
+                    return {"verified": False}
+            # 리액션: OCR often misreads its 리, never its 액션
+            spot = self._menu_on(hwnd, found, ("액션",), ("react_unavailable", "this message's menu has no 리액션 "
+                                 "(your own chat has none)"), "was changed")
+            opened = set(self._popups(hwnd))
+            scr.click(*spot)
+            picker = self._wait_for(lambda: next((h for h in self._popups(hwnd) if h not in opened
+                                                  and self._has_edit(h)), None))
+            if not picker:
+                raise KakaoError("react_unavailable", "the reaction picker did not appear; nothing was changed")
+            time.sleep(0.4)
+            rect = self._rect(picker)
+            width, height, px = scr.grab(rect.left, rect.top, rect.right, rect.bottom)
+            row = ui.picker_row(width, height, px)
+            if row is None or self.u.GetForegroundWindow() != picker:
+                if self.u.GetForegroundWindow() == picker:
+                    scr.press(0x1B)
+                raise KakaoError("react_unavailable", "the picker's 기본 row was not where expected; nothing was changed")
+            scr.click(rect.left + ui.PICKER_X0 + self.PICKER_KINDS.index(kind) * ui.PICKER_STEP, rect.top + row)
+            clicked = True
+            self._wait_for(lambda: not self.u.IsWindowVisible(picker), 1.5)
+            time.sleep(0.5)
+            try:
+                _, _, box, lst, _ = self._find_message(hwnd, target, "was changed")
+                chips = self._chips(hwnd, box, lst)
+                who = self._who(hwnd, chips) if chips else None
+            except Exception:  # after the click an error would invite a repeat, which toggles it
+                who = None
+            return {"verified": bool(who and who["me"])}
+        finally:
+            self._restore(hwnd, previous_clip, previous_window, cursor, clicked)
 
     def member_list(self, hwnd):
         raise KakaoError("member_list_unsupported", "the member list is read on macOS only for now")

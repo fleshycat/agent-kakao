@@ -1328,7 +1328,8 @@ def step_reply(s):
     (bubble_is_reply), and the message it quotes is no longer the last one, so both stay in your own chat: counted in
     left_replies and reported by cleanup. The later steps send and unsend their own last message, so a reply above
     it is no obstacle. react: your own chat's message menu has no 리액션, so it answers react_unavailable here;
-    tester_edit_unsend puts a reaction on and takes it off. Windows answers reply_unsupported and react_unsupported."""
+    tester_edit_unsend puts a reaction on and takes it off. On Windows a reply does not read back as one (is_reply
+    is None: the quote is drawn), and the target's text must be unique in the chat, which the suite's texts are."""
     try:
         text, _ = s.send_text(SELF, "reply target")
         msg = s.last_messages(SELF, 3)[-1]
@@ -1337,11 +1338,6 @@ def step_reply(s):
         dry = s.ok("reply", SELF, s.text("reply dry run"), "--to-text", text, "--dry-run")
         assert dry["sent"] is False and dry["reply_to"]["text"] == text, "reply --dry-run: sent, or the wrong message"
         reply = s.text("reply")
-        if sys.platform == "win32":
-            s.pace(SELF)
-            s.err("reply_unsupported", "reply", SELF, "--stdin", "--to-text", text, stdin=reply)
-            s.err("react_unsupported", "react", SELF, "--to-text", text, "--type", "check")
-            raise Skip("Windows answers reply_unsupported and react_unsupported, as expected")
         s.err("react_unavailable", "react", SELF, "--to-text", text, "--type", "check")
         narrow = [x for k in ("sender", "date", "time") if msg.get(k) for x in (f"--{k}", msg[k])]
         data = s.ok("reply", SELF, "--stdin", "--to-text", text, *narrow, stdin=reply)
@@ -1349,7 +1345,7 @@ def step_reply(s):
             s.pending[SELF] = None
             s.left_replies += 2
         assert data["sent"] is True and data["verified"] is True, f"reply: sent={data.get('sent')!r}"
-        assert data["is_reply"] is True, "reply: the new message does not read as a reply"
+        assert data["is_reply"] is (None if sys.platform == "win32" else True), "reply: is_reply"
         assert data["reply_to"]["text"] == text, "reply: it quotes another message"
         assert s.last_messages(SELF, 2)[-1]["text"] == reply, "read: the reply is not the last message"
         return {"narrowed_by": narrow[::2]}
@@ -2136,9 +2132,8 @@ def windows_self_check():
         sys.platform = saved_platform
     assert ["folders"] in ran and ["rooms", "--folder", "안읽음"] in ran and ["room", SELF, "read"] in ran, ran
     assert not [a for a in ran if a[0] == "room" and "mute" in a], "Windows: mute was pressed"
-    # the reply step against canned answers: Windows answers reply_unsupported and react_unsupported, skips and
-    # unsends its target; macOS replies with every filter read off the target and leaves both messages (counted),
-    # never trying to unsend a reply
+    # the reply step against canned answers: both replies with every filter read off the target and leave both
+    # messages (counted), never trying to unsend a reply; Windows cannot tell a reply when reading (is_reply None)
     for platform in ("win32", "darwin"):
         rs = Suite(parse_args(["--self-title", "Me"]))
         rs.pace = lambda alias=SELF: None
@@ -2158,12 +2153,11 @@ def windows_self_check():
                 return {"ok": True, "data": {"deleted": True}}
             if argv[0] == "reply" and "--dry-run" in argv:
                 return {"ok": True, "data": {"dry_run": True, "sent": False, "reply_to": {"text": to}}}
-            if platform == "win32":
-                return {"ok": False, "error": {"code": f"{argv[0]}_unsupported"}}
             if argv[0] == "react":
                 return {"ok": False, "error": {"code": "react_unavailable"}}
             shown.append(stdin)
-            return {"ok": True, "data": {"sent": True, "verified": True, "is_reply": True, "reply_to": {"text": to}}}
+            return {"ok": True, "data": {"sent": True, "verified": True, "is_reply": platform != "win32" or None,
+                                         "reply_to": {"text": to}}}
         rs.run = answer
         sys.platform = platform
         try:
@@ -2175,12 +2169,9 @@ def windows_self_check():
             sys.platform = saved_platform
         assert rs.pending[SELF] is None, (platform, rs.pending)
         replies = [a for a in said if a[0] == "reply" and "--dry-run" not in a]
-        if platform == "win32":
-            assert "reply_unsupported" in got and said[-1] == ["unsend", SELF] and rs.left_replies == 0, (got, said)
-        else:
-            assert got == {"narrowed_by": ["--sender", "--date", "--time"]} and rs.left_replies == 2, (got, rs.left_replies)
-            assert ["unsend", SELF] not in said and replies[0][-6:] == ["--sender", OWN_SENDER, "--date", "2026년 12월 13일",
-                                                                       "--time", "오후 2:01"], said
+        assert got == {"narrowed_by": ["--sender", "--date", "--time"]} and rs.left_replies == 2, (got, rs.left_replies)
+        assert ["unsend", SELF] not in said and replies[0][-6:] == ["--sender", OWN_SENDER, "--date", "2026년 12월 13일",
+                                                                   "--time", "오후 2:01"], said
     # the MCP client reads answers on a thread (select() cannot wait on a pipe on Windows), skipping notifications
     server = ("import json, sys\n"
               "for line in sys.stdin:\n"

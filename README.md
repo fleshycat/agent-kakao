@@ -46,7 +46,7 @@ agent-kakao read family -n 20
 | 따라잡기 | `missed`(내 마지막 메시지 이후), `unread`(안 읽은 방, 열지 않고), `digest`(방별 개요), `todos`(약속과 마감, `--ics`로 캘린더 파일) |
 | 방 목록과 대화상대(macOS) | `folders`(채팅방 폴더와 안 읽은 수), `rooms --folder 안읽음`(그 폴더의 방, 열지 않고), `members`(단체방 대화상대와 방장·부방장) |
 | 검색과 로그 | `search`(`--rank`로 BM25), `stats`, `export`(Markdown, JSONL), `style`(그 방에서 내 말투) |
-| 보내기 | `send`(`--dry-run`, `--op-id`), `send-file`, `ask`, `wait`, `reply`·`react`(macOS), `edit`, `unsend`, `schedule`, 잠금 중 대기열 |
+| 보내기 | `send`(`--dry-run`, `--op-id`), `send-file`, `ask`, `wait`, `reply`·`react`, `edit`, `unsend`, `schedule`, 잠금 중 대기열 |
 | 자동화 | `watch`(키워드, hook 명령, NDJSON·webhook 실시간 피드, `--since-last`), `autoreply`(규칙에 맞으면 hook이 답을 씀, 기본 승인) |
 | 사진과 파일 | `files`(카톡이 저장한 파일), `screenshot`, `photo`(둘 다 `--ocr`로 글자 인식), `ocr` |
 | 방 정리 | `room`(대화 목록에서 읽음·알림·고정·숨김), `leave`, `leave-channels`(실험 기능: 오래된 채널 방) |
@@ -421,7 +421,7 @@ agent-kakao edit me "회의 7시로 변경"
 agent-kakao unsend me --everyone
 ```
 
-`reply`는 방에 불러온 메시지 하나를 인용해 답장(인용 답장)으로 보내고(macOS 전용), `react`는 그 메시지에 공감(리액션)을 누르거나 `--remove`로 내 공감을 뺍니다. `--to-text`는 필수이고, 메시지 전체 글이나 그 메시지 하나만 가진 일부 글을 줍니다(전체가 같은 메시지가 일부만 같은 메시지보다 먼저 뽑힙니다). `--sender`(`read`에 보이는 이름, 내 메시지는 `(나)`), `--date`(`2026-12-13` 또는 `2026년 12월 13일`), `--time`(`오후 2:01` 또는 `14:01`)으로 좁힐 수 있고 모두 선택입니다. 날짜 줄이 없는 메시지나 시각이 정확하지 않은 메시지가 있기 때문입니다. 값이 없는 메시지는 그 조건에 맞지 않는 것으로 칩니다. 불러온 메시지만 찾으니 `read`로 보이는 범위 밖이면 `history`로 먼저 불러옵니다. `--type`은 `heart`(사랑), `like`(엄지척), `check`(체크), `smile`(웃음), `wow`(놀라움), `sad`(슬픔) 중 하나입니다.
+`reply`는 방에 불러온 메시지 하나를 인용해 답장(인용 답장)으로 보내고, `react`는 그 메시지에 공감(리액션)을 누르거나 `--remove`로 내 공감을 뺍니다. `--to-text`는 필수이고, 메시지 전체 글이나 그 메시지 하나만 가진 일부 글을 줍니다(전체가 같은 메시지가 일부만 같은 메시지보다 먼저 뽑힙니다). `--sender`(`read`에 보이는 이름, 내 메시지는 `(나)`), `--date`(`2026-12-13` 또는 `2026년 12월 13일`), `--time`(`오후 2:01` 또는 `14:01`)으로 좁힐 수 있고 모두 선택입니다. 날짜 줄이 없는 메시지나 시각이 정확하지 않은 메시지가 있기 때문입니다. 값이 없는 메시지는 그 조건에 맞지 않는 것으로 칩니다. 불러온 메시지만 찾으니 `read`로 보이는 범위 밖이면 `history`로 먼저 불러옵니다. `--type`은 `heart`(사랑), `like`(엄지척), `check`(체크), `smile`(웃음), `wow`(놀라움), `sad`(슬픔) 중 하나입니다.
 
 ```powershell
 agent-kakao reply family "응, 7시에 보자" --to-text "저녁 몇 시에 볼까?" --sender 엄마
@@ -697,8 +697,8 @@ agent-kakao reset
 | "내일 9시에 나한테 보내줘" | `schedule me --stdin --at 2026-11-30T09:00`, 전송은 `run`이 함 |
 | "이 PDF 나한테 보내줘" | `send-file me C:\...\report.pdf` |
 | "방금 보낸 거 오타 고쳐줘" | `edit me "고친 내용"` |
-| "엄마가 한 그 말에 답장해" | `reply family "..." --to-text "<그 메시지 글>" --sender 엄마`(macOS) |
-| "그 메시지에 체크 눌러줘" | `react family --to-text "<그 메시지 글>" --type check`(macOS) |
+| "엄마가 한 그 말에 답장해" | `reply family "..." --to-text "<그 메시지 글>" --sender 엄마` |
+| "그 메시지에 체크 눌러줘" | `react family --to-text "<그 메시지 글>" --type check` |
 | "방금 보낸 거 취소해" | `unsend me --everyone` |
 | "공지방 마지막 긴 공지 전체 내용 읽어줘" | `full work` |
 | "가족방 읽음 처리해줘" | `room family read`(방을 열지 않음) |
@@ -848,12 +848,13 @@ macOS에서 세 명령이 예외입니다. `send-file`은 파일을 클립보드
 | 구분 | 명령 |
 |---|---|
 | 마우스·포커스를 쓰지 않음(작업 중에 돌려도 됨) | `read`, `history`, `recent`, `missed`, `digest`, `search`, `todos`, `stats`, `export`, `style`, `files`, `screenshot`, `status` |
-| 몇 초 동안 마우스나 포커스를 가져감 | `send`(약 0.5초), `send-file`, `edit`, `unsend`, `react --remove`, `full`, `photo`, `room`, `unread`, `leave` |
+| 몇 초 동안 마우스나 포커스를 가져감 | `send`(약 0.5초), `send-file`, `edit`, `unsend`, `reply`·`react`(윈도우), `react --remove`, `full`, `photo`, `room`, `unread`, `leave` |
 | 몇 분 동안 가져감(PC를 쓰지 않을 때) | `channels`, `leave-channels`, `--full-backup`을 붙인 나가기 |
 
 - `send`가 포커스를 가져간 동안 타자를 치면 멈춥니다.
 - macOS에서는 `send-file`, `full`, `photo`만 카톡을 잠깐 맨 앞으로 가져옵니다. `full`과 `photo`는 실제 마우스로 한 번 클릭합니다(키 입력은 없음). 나머지 명령은 모두 백그라운드에서 동작합니다.
 - macOS의 `reply`와 `react --type`은 접근성 동작만 씁니다(마우스도 키도 없음). 메시지의 메뉴가 열리지 않으면(채팅창이 다른 창에 가려졌거나 아직 자리 잡지 않음) 카톡을 그 채팅과 함께 맨 앞으로 올려 한 번 더 시도하고 맨 앞을 돌려줍니다. `react --remove`는 늘 카톡을 잠깐 맨 앞으로 가져와 공감 칩을 실제 마우스로 한 번(검사를 거쳐) 클릭하고 바로 맨 앞을 돌려줍니다. 그동안 타자를 치지 마세요. 카톡이 맨 앞인 동안 친 글자는 채팅 입력창에 들어갑니다.
+- 윈도우의 `reply`·`react`는 실제 마우스와 키로 메시지 우클릭 메뉴를 쓰므로 수십 초까지 걸릴 수 있습니다. 대상은 글자로만 찾기 때문에 불러온 대화에 같은 글이 두 번 이상 있으면 거부하고(`bubble_mismatch`), 맨 아래에서 6페이지 안에 있어야 합니다. 메뉴 글자는 윈도우 OCR(한국어)로 읽으니 OCR이 없으면 동작하지 않습니다. 그동안 마우스와 키보드를 쓰지 마세요.
 - `edit`·`unsend`는 우클릭 메뉴로만 할 수 있어 실제 마우스를 약 2초 씁니다. 그동안 마우스를 움직이지 않습니다.
 - 닫힌 방을 열거나 대화 목록에서 방을 찾을 때도 잠깐 포커스를 가져갑니다.
 
@@ -866,7 +867,7 @@ macOS에서 세 명령이 예외입니다. `send-file`은 파일을 클립보드
 - **화면 설정(윈도우).** 픽셀로 찾는 명령(수정·삭제·방 정리·사진)은 기본 밝은 테마, 디스플레이 배율 100%에 맞춰져 있습니다.
 - **같은 제목.** 방은 정확한 제목으로 찾습니다. 이름이 같은 친구 두 명처럼 제목이 같은 방은 헷갈릴 수 있으니 카톡에서 이름을 다르게 바꿉니다.
 - **다른 사람과의 "모두에게서 삭제"**는 아직 시험하지 않았습니다. 메뉴 배치로만 확인했습니다.
-- **답장·공감(`reply`, `react`)은 macOS 전용입니다.** 윈도우는 아직 지원하지 않아 `reply_unsupported`, `react_unsupported`가 납니다. 한 번 보낸 답장은 agent-kakao가 고치거나 지우지 않습니다. `react --remove`는 공감한 사람 목록에 한 종류, 한 사람(나)만 있을 때만 됩니다. 오픈채팅은 `답장` 대신 `댓글`만 줄 수 있고, 나와의 채팅에는 `리액션`이 없습니다.
+- **답장·공감(`reply`, `react`)은 macOS와 윈도우에서 됩니다.** 윈도우는 대상 메시지의 글이 불러온 대화에서 한 번만 나올 때만 됩니다(카카오톡 26.10.0.5364, Windows 11에서 확인). 한 번 보낸 답장은 agent-kakao가 고치거나 지우지 않습니다. `react --remove`는 공감한 사람 목록에 한 종류, 한 사람(나)만 있을 때만 됩니다. 오픈채팅은 `답장` 대신 `댓글`만 줄 수 있고, 나와의 채팅에는 `리액션`이 없습니다.
 - **macOS.** 아래 명령은 아직 쓸 수 없고 오류 코드 `unsupported_on_macos`를 돌려줍니다: `leave`, `channels`, `leave --channel`, `leave-channels`. 방 나가기는 카톡에서 직접 하세요. 나가기 항목이 무엇을 묻는지 실제 방에서 확인하지 못해서 도구가 누르지 않습니다. `screenshot`은 되지만 명령을 실행하는 앱에 화면 기록 권한이 필요합니다(시스템 설정 → 개인정보 보호 및 보안 → 화면 기록). 권한이 없으면 `no_screen_recording` 오류가 납니다. `room`의 알림(`mute`)은 켜고 끄기가 모두 되고 고정(`pin`)은 고정만 되며, 둘 다 실제 방에서 확인했습니다. 고정 해제는 접근성으로는 할 수 없어 거부하니(`not_supported`) 카톡에서 직접 해제하세요. `room`의 읽음은 안 읽은 메시지가 없는 방에서 실제로 확인했습니다. 이때 카톡이 `읽음 처리` 항목을 꺼 두므로 아무것도 누르지 않고 `already_read: true`를 돌려줍니다. 안 읽은 방의 읽음과 숨김은 가짜 접근성 트리로만 시험했습니다. 나와의 채팅에는 `조용한 채팅방으로 보관` 항목이 없어 숨김을 거부합니다(`menu_not_found`). 카톡이 다른 Space에 있으면 포커스가 없는 채팅창은 보이지 않아서, 필요할 때 대화 목록에서 방을 다시 엽니다. `full`과 `photo`는 카톡을 맨 앞으로 가져와 실제 마우스로 한 번 클릭하므로 실행 중에는 마우스를 건드리지 마세요. 한 번 다시 시도해도 대상이 다른 창에 가려져 있으면 `click_blocked`, 화면이 잠겨 있으면 `screen_locked`로 멈추고, `photo`는 `screenshot`처럼 화면 기록 권한이 필요합니다. `send-file`은 카톡을 잠깐 맨 앞으로 가져오고(다른 Space에 있으면 화면이 그쪽으로 갔다 돌아올 수 있음) 클립보드를 씁니다. 클립보드의 글자는 끝나면 되돌리지만 이미지·서식 있는 글·파일 같은 다른 내용은 사라지고, 클립보드 관리 앱이나 유니버설 클립보드가 파일 참조를 기록할 수 있습니다. 이 세 명령을 뺀 macOS 명령은 클립보드, 마우스, 맨 앞 창을 건드리지 않습니다.
 - **카톡 업데이트.** 창 구조나 메뉴가 바뀌면 깨질 수 있습니다. 마지막으로 통과한 `selftest` 뒤로 카톡이 바뀌면 `status`가 알려줍니다.
 
@@ -900,7 +901,7 @@ macOS에서 세 명령이 예외입니다. `send-file`은 파일을 클립보드
 | `react_unavailable` | 메뉴에 `리액션`이 없거나(나와의 채팅에는 없음) 고르는 창에 그 종류가 없음 | 다른 방·다른 `--type`으로 |
 | `react_not_found` | `--remove`: 그 메시지에 내 공감이 없음 | 이미 뺐는지 카톡에서 확인 |
 | `react_remove_unavailable` | `--remove`: 다른 사람이나 여러 종류의 공감이 달려 있어 내 칩을 가려낼 수 없음 | 카톡에서 직접 뺌 |
-| `reply_unsupported`, `react_unsupported` | 윈도우: `reply`·`react`는 아직 macOS만 됨. 바꾼 것 없음 | 카톡에서 직접 |
+| `reply_unsupported`, `react_unsupported` | 이 백엔드는 `reply`·`react`를 못 함. 바꾼 것 없음 | 카톡에서 직접 |
 | `menu_not_found`, `menu_unexpected` | 우클릭 메뉴가 안 뜨거나 모양이 예상과 다름. 아무것도 누르지 않음 | 밝은 테마·배율 100%인지 확인. 수정은 너무 오래된 메시지일 수 있음. 아래 `AGENT_KAKAO_DEBUG` 참고 |
 | `safe_mode` | 안전 모드(또는 strict)가 켜져 있어 그 명령을 거부함 | 필요하면 사람이 터미널에서 `agent-kakao safe-mode off` |
 | `tool_not_in_profile` | MCP 서버가 작은 도구 묶음(`--tools read`·`send`, `mcp_tools`)으로 떠 있음 | 그 도구가 필요하면 `--tools all`로 띄움 |

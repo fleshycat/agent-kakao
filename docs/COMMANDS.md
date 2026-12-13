@@ -221,8 +221,8 @@ agent-kakao open-windows
 | `send-file` | `kakao_send_file` | send one file or image to a room that allows sending |
 | `ask` | `kakao_ask` | send one message, then wait for the reply |
 | `wait` | `kakao_wait` | wait until someone else writes in the room |
-| `reply` | `kakao_reply` | send one message as a reply (인용 답장) to the message --to-text names (macOS) |
-| `react` | `kakao_react` | put a reaction (공감) on the message --to-text names, or take yours off with --remove (macOS) |
+| `reply` | `kakao_reply` | send one message as a reply (인용 답장) to the message --to-text names |
+| `react` | `kakao_react` | put a reaction (공감) on the message --to-text names, or take yours off with --remove |
 | `edit` | `kakao_edit` | edit your last message in the room (KakaoTalk allows about 24 hours) |
 | `unsend` | `kakao_unsend` | delete your last message in the room (--everyone: for everyone, within about 5 minutes) |
 | `schedule` | `kakao_schedule` | send a message at a set time (YYYY-MM-DDTHH:MM); `run` delivers it |

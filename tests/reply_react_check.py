@@ -70,6 +70,8 @@ def test_find_refuses_a_date_or_time_it_cannot_read():
 def test_reaction_kinds_agree():
     assert tuple(macos.REACTION_KINDS) == bridge.REACTIONS, "react --type and the macOS picker disagree"
     assert FakeWin.REACTIONS == bridge.REACTIONS
+    from agent_kakao.backends import windows
+    assert windows.Win32.REACTIONS == bridge.REACTIONS, "react --type and the Windows picker columns disagree"
 
 
 class Win(FakeWin):

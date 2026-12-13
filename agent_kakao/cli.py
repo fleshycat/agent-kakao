@@ -334,20 +334,20 @@ COMMANDS = {
              [ALIAS, TEXT, ("--dry-run", {"type": "boolean"}, "show the room, last speaker and last 3 messages; send nothing (it still reads the room, opening it if closed)"),
               ("--op-id", {"type": "string"}, "an id of your choice; the same id never sends twice (see send-result)")],
              lambda b, a: b.send(a["alias"], a["text"], dry_run=bool(a.get("dry_run")), op_id=a.get("op_id"))),
-    "reply": ("send one message as a reply (인용 답장) to the message --to-text names (macOS)",
+    "reply": ("send one message as a reply (인용 답장) to the message --to-text names",
               "Send one message as a reply quoting one loaded message of the room, named by its text (to_text) and "
               "narrowed by sender, date or time. Same rules and switches as send. When several messages fit, nothing "
-              f"is sent and they come back as candidates: narrow it and call again. macOS only. {UNTRUSTED}",
+              f"is sent and they come back as candidates: narrow it and call again. On Windows the text must appear once in the loaded chat. {UNTRUSTED}",
               [ALIAS, TEXT, TO_TEXT, *NARROW,
                ("--dry-run", {"type": "boolean"}, "show the message it would reply to and the text; send nothing")],
               lambda b, a: b.reply(a["alias"], a["text"], required(a, "to_text"), a.get("sender"), a.get("date"),
                                    a.get("time"), dry_run=bool(a.get("dry_run")))),
-    "react": ("put a reaction (공감) on the message --to-text names, or take yours off with --remove (macOS)",
+    "react": ("put a reaction (공감) on the message --to-text names, or take yours off with --remove",
               "Put a reaction on one loaded message of the room, named by its text (to_text) and narrowed by sender, "
               "date or time, or take your reaction off (remove). Needs the same switches as send. When several "
               "messages fit, nothing changes and they come back as candidates. remove moves the real mouse for a "
               "moment and works only when you are the only one who reacted, with one kind. React only when the user "
-              f"asked. macOS only. {UNTRUSTED}",
+              f"asked. On Windows the text must appear once in the loaded chat. {UNTRUSTED}",
               [ALIAS, TO_TEXT, *NARROW,
                ("--type", {"type": "string", "enum": list(REACTIONS)}, "the reaction: heart 사랑, like 엄지척, check 체크, "
                 "smile 웃음, wow 놀라움, sad 슬픔"),

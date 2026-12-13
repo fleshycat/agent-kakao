@@ -1630,7 +1630,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert out["full"] is True and out["message"]["text"] == FULL and out["chars"] == len(FULL), out
 
 # Only newest_photo and open_full's targeting (through _click_last) and taking your own reaction off (_react_remove: the
-# who-reacted popover opens only on a real click on the bubble) reach the real click.
+# reaction chip is drawn, not in the AX tree, so only a click reaches it) reach the real click.
 import ast  # noqa: E402
 tree_ = ast.parse((ROOT / "agent_kakao/backends/macos.py").read_text("utf-8"))
 clickers = {f.name for c in tree_.body if isinstance(c, ast.ClassDef) for f in c.body if isinstance(f, ast.FunctionDef)

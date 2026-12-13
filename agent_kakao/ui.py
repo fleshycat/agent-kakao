@@ -267,6 +267,8 @@ def who_reacted(width, height, bgra):
             if run >= 20:
                 people.append(badges >= 60)  # the badge is a filled disc (~110 px); a name's glyph edge is a few
             run, badges = 0, 0
+    if run >= 20:  # a row cut by the window's bottom edge
+        people.append(badges >= 60)
     return {"kinds": kinds, "people": len(people), "me": any(people)}
 
 

@@ -1217,7 +1217,7 @@ def stubbed(**over):
     return win, scr, taps
 
 
-FOUND = (10, 20, (0, 0, 5, 5), None, b"snap")
+FOUND = (10, 20, (0, 0, 5, 5), windows.w.RECT(0, 0, 9, 9), (1, 1, b"same"))
 TARGET = {"date": "2026년 12월 13일", "sender": "나", "text": "원문", "nth": 1, "of": 1}
 
 
@@ -1259,13 +1259,22 @@ def test_menu_on_refuses_when_the_list_moved():
 def test_reply_leaves_reply_mode_and_sends_nothing_when_it_cannot_verify():
     left = []
     reply = dict(_find_message=lambda h, t, w: FOUND, _menu_on=lambda *a: (1, 2),
-                 _leave_reply=lambda h, ours: left.append(ours))
+                 _leave_reply=lambda h: left.append(h))
     win, scr, taps = stubbed(**reply, _wait_for=lambda fn, limit=2.0: None)
     assert code(lambda: win.reply_text(7, TARGET, "답")) == "reply_unverified"
-    assert left == [()] and windows.Win32.VK_RETURN not in taps
+    assert left == [7] and windows.Win32.VK_RETURN not in taps
     win, scr, taps = stubbed(**reply, _wait_for=lambda fn, limit=2.0: True, _input_text=lambda e: "다른 글")
     assert code(lambda: win.reply_text(7, TARGET, "답")) == "paste_mismatch"
-    assert left[-1] == ("답",) and windows.Win32.VK_RETURN not in taps
+    assert left == [7, 7] and windows.Win32.VK_RETURN not in taps
+    win, scr, taps = stubbed(**reply, _wait_for=lambda fn, limit=2.0: True, _input_text=lambda e: "답")
+    win._set_clip = lambda v: (_ for _ in ()).throw(windows.KakaoError("clipboard_busy", "x"))
+    assert code(lambda: win.reply_text(7, TARGET, "답")) == "clipboard_busy"  # any failure leaves reply mode
+    assert left == [7, 7, 7] and windows.Win32.VK_RETURN not in taps
+    win, scr, taps = stubbed(**reply, _input_text=lambda e: "답")
+    states = iter([False])  # the check before any click, then the bar never shows: the real wait gives up
+    win._replying = lambda h: next(states, False)
+    assert code(lambda: win.reply_text(7, TARGET, "답")) == "reply_unverified"
+    assert left[-1] == 7 and windows.Win32.VK_RETURN not in taps
     win, scr, taps = stubbed(**reply, _wait_for=lambda fn, limit=2.0: True, _input_text=lambda e: "답")
     states = iter([False, True])
     win._replying = lambda h: next(states, True)  # the bar opens with the menu item
@@ -1296,6 +1305,23 @@ def test_react_remove_refuses_when_the_strip_moved_while_reading_who():
     win, scr, _ = stubbed(_find_message=lambda h, t, w: FOUND, _chips=lambda h, b, l: next(strips),
                           _who=lambda h, c: {"kinds": 1, "people": 1, "me": True})
     assert code(lambda: win.react(7, TARGET, None)) == "bubble_mismatch" and scr.clicks == []
+
+
+def test_react_remove_refuses_when_the_list_moved_since_it_was_found():
+    moved = FOUND[:4] + ((1, 1, b"older"),)
+    win, scr, _ = stubbed(_find_message=lambda h, t, w: moved, _chips=lambda h, b, l: 1 / 0)
+    assert code(lambda: win.react(7, TARGET, None)) == "bubble_mismatch" and scr.clicks == []
+
+
+def test_escape_is_pressed_only_with_something_open():
+    """With nothing open, Escape closes the chat window."""
+    win, scr, _ = stubbed(_menu=lambda h: None)
+    win._close_menu(7)
+    assert scr.keys == []
+    escapes = []
+    win, scr, _ = stubbed(_replying=lambda h: False, _escape=lambda: escapes.append(1), _input_text=lambda e: "", _child=lambda h, c: 1)
+    win._leave_reply(7)
+    assert escapes == []
 
 
 def test_react_add_stops_when_the_picker_does_not_open():

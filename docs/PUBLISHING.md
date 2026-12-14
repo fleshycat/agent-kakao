@@ -73,10 +73,13 @@ A tag whose version is already on PyPI fails the upload; PyPI never accepts the 
 
 `brew install seunggabi/tap/agent-kakao` installs from `Formula/agent-kakao.rb` in https://github.com/seunggabi/homebrew-tap. The formula builds the GitHub source tarball of a release tag into a virtualenv, so it has to be bumped after each tag.
 
-The `homebrew-tap` job in `.github/workflows/release.yml` does this on every `v*` tag: it downloads the tag's tarball, writes the new `url` and `sha256` into the formula, and pushes `chore: bump agent-kakao to vX.Y.Z` to the tap as github-actions[bot]. It runs after the build and does not wait for the PyPI upload, so a PyPI failure does not block it. It needs a token that can push to seunggabi/homebrew-tap (a fine-grained token with Contents read and write on that repository), added once:
+The `homebrew-tap` job in `.github/workflows/release.yml` does this on every `v*` tag: it downloads the tag's tarball, writes the new `url` and `sha256` into the formula, and pushes `chore: bump agent-kakao to vX.Y.Z` to the tap as github-actions[bot]. It runs after the build and does not wait for the PyPI upload, so a PyPI failure does not block it. It needs a write-enabled deploy key on seunggabi/homebrew-tap (one key per target repository, no personal token). Its private key is stored in this repository as the `HOMEBREW_TAP_DEPLOY_KEY` secret, and the checkout step uses it over SSH, so the later `git push` uses it too. Create it once:
 
 ```bash
-gh secret set HOMEBREW_TAP_TOKEN -R seunggabi/agent-kakao
+ssh-keygen -t ed25519 -N "" -f key
+gh api repos/seunggabi/homebrew-tap/keys -f title="agent-kakao release" -f key="$(cat key.pub)" -F read_only=false
+gh secret set HOMEBREW_TAP_DEPLOY_KEY -R seunggabi/agent-kakao < key
+rm key key.pub   # the private key now lives only in the secret
 ```
 
 Without the secret, or for a pre-release tag such as `v1.1.0-rc1`, the job skips the bump and leaves a notice in the run summary. To bump by hand:
@@ -132,10 +135,13 @@ The build tools (PyInstaller and its dependencies) are pinned with hashes in `pa
 
 `scoop bucket add seunggabi https://github.com/seunggabi/scoop-bucket` and then `scoop install agent-kakao` install the exe from `bucket/agent-kakao.json` in https://github.com/seunggabi/scoop-bucket. The manifest's source of truth is `packaging/scoop/agent-kakao.json` in this repository. It also has `checkver` and `autoupdate` (hash read from `agent-kakao.exe.sha256`), so Scoop's `checkver.ps1 -u` can update it without this workflow.
 
-The `scoop-bucket` job in `release.yml` runs after the exe is on the release. It writes the template with the new `version`, `url` and `hash` to `bucket/agent-kakao.json` (`packaging/scoop/bump.py`), checks that the published exe has that hash, and pushes `chore: bump agent-kakao to vX.Y.Z` as github-actions[bot]. It needs a token that can push to seunggabi/scoop-bucket (a fine-grained token with Contents read and write on that repository), added once:
+The `scoop-bucket` job in `release.yml` runs after the exe is on the release. It writes the template with the new `version`, `url` and `hash` to `bucket/agent-kakao.json` (`packaging/scoop/bump.py`), checks that the published exe has that hash, and pushes `chore: bump agent-kakao to vX.Y.Z` as github-actions[bot]. It needs a write-enabled deploy key on seunggabi/scoop-bucket (one key per target repository, no personal token). Its private key is stored in this repository as the `SCOOP_BUCKET_DEPLOY_KEY` secret, and the checkout step uses it over SSH, so the later `git push` uses it too. Create it once:
 
 ```bash
-gh secret set SCOOP_BUCKET_TOKEN -R seunggabi/agent-kakao
+ssh-keygen -t ed25519 -N "" -f key
+gh api repos/seunggabi/scoop-bucket/keys -f title="agent-kakao release" -f key="$(cat key.pub)" -F read_only=false
+gh secret set SCOOP_BUCKET_DEPLOY_KEY -R seunggabi/agent-kakao < key
+rm key key.pub   # the private key now lives only in the secret
 ```
 
 Without the secret, or for a pre-release tag, the job skips the bump and leaves a notice in the run summary. To bump by hand after a release:

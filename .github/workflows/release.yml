@@ -137,10 +137,10 @@ jobs:
       - name: decide whether to bump
         id: bump
         env:
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
         run: |
-          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
-            echo "::notice title=Homebrew tap not bumped::HOMEBREW_TAP_TOKEN is not set; add it with gh secret set HOMEBREW_TAP_TOKEN -R seunggabi/agent-kakao (see docs/PUBLISHING.md)"
+          if [ -z "$HOMEBREW_TAP_DEPLOY_KEY" ]; then
+            echo "::notice title=Homebrew tap not bumped::HOMEBREW_TAP_DEPLOY_KEY is not set; add a write-enabled deploy key to seunggabi/homebrew-tap and its private key with gh secret set HOMEBREW_TAP_DEPLOY_KEY -R seunggabi/agent-kakao (see docs/PUBLISHING.md)"
             echo "go=false" >> "$GITHUB_OUTPUT"
           elif [ "$NEWEST" != true ]; then  # the build job's rule: only the highest vX.Y.Z tag
             echo "::notice title=Homebrew tap not bumped::$TAG is a pre-release tag or older than the newest stable tag"
@@ -152,7 +152,7 @@ jobs:
         if: steps.bump.outputs.go == 'true'
         with:
           repository: seunggabi/homebrew-tap
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
           path: homebrew-tap
       - name: update url and sha256
         if: steps.bump.outputs.go == 'true'
@@ -267,10 +267,10 @@ jobs:
       - name: decide whether to bump
         id: bump
         env:
-          SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          SCOOP_BUCKET_DEPLOY_KEY: ${{ secrets.SCOOP_BUCKET_DEPLOY_KEY }}
         run: |
-          if [ -z "$SCOOP_BUCKET_TOKEN" ]; then
-            echo "::notice title=Scoop bucket not bumped::SCOOP_BUCKET_TOKEN is not set; add it with gh secret set SCOOP_BUCKET_TOKEN -R seunggabi/agent-kakao (see docs/PUBLISHING.md)"
+          if [ -z "$SCOOP_BUCKET_DEPLOY_KEY" ]; then
+            echo "::notice title=Scoop bucket not bumped::SCOOP_BUCKET_DEPLOY_KEY is not set; add a write-enabled deploy key to seunggabi/scoop-bucket and its private key with gh secret set SCOOP_BUCKET_DEPLOY_KEY -R seunggabi/agent-kakao (see docs/PUBLISHING.md)"
             echo "go=false" >> "$GITHUB_OUTPUT"
           elif [ "$NEWEST" != true ]; then
             echo "::notice title=Scoop bucket not bumped::$TAG is a pre-release tag or older than the newest stable tag"
@@ -287,7 +287,7 @@ jobs:
         if: steps.bump.outputs.go == 'true'
         with:
           repository: seunggabi/scoop-bucket
-          token: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          ssh-key: ${{ secrets.SCOOP_BUCKET_DEPLOY_KEY }}
           path: scoop-bucket
       - name: write version, url and hash
         if: steps.bump.outputs.go == 'true'

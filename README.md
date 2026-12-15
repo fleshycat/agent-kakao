@@ -8,6 +8,8 @@
 
 **홈페이지: https://seunggabi.github.io/agent-kakao/** (설치, 안전장치, MCP 설정, 비슷한 도구 비교)
 
+![agent-kakao가 허용한 방을 읽고, 답장하고, 공감을 달고, 추가하지 않은 방은 거절하는 터미널 데모](https://raw.githubusercontent.com/seunggabi/agent-kakao/main/site/assets/demo.gif)
+
 AI 에이전트가 윈도우 PC나 맥(macOS)의 카카오톡으로 허용한 방을 읽고, 보내고, 정리하게 하는 CLI·MCP 서버입니다. Claude Code, Codex, Cursor 같은 에이전트나 셸에서 씁니다. 이 문서는 1.6.0 기준입니다.
 
 > **비공식 도구입니다.** 카카오가 만들거나 보증한 도구가 아닙니다. 카카오톡 자동화는 약관 위반으로 보여 계정이 제한될 수 있습니다. 본인 계정에서, 사람 속도로, 본인 책임하에 씁니다. 먼저 [책임 있는 사용](#책임-있는-사용)을 읽어 주세요.
@@ -1033,8 +1035,11 @@ agent-kakao는 PC 앞의 사람이 할 수 있는 일만 합니다. 공식 앱�
 | 읽는 방법 | 앱 UI | 앱 UI (AX, Win32·OCR) | 앱 UI (AX) | 로컬 DB 복호화 |
 | OS | Windows, macOS | macOS, Windows | macOS | macOS |
 | 배포 | Python 표준 라이브러리 | Rust 단일 바이너리 | Swift, Homebrew | Swift, Homebrew |
+| MCP 서버 | 있음 | 있음 | 있음 | 없음 (스킬 정의) |
+| 답장·공감 | 있음 (Windows, macOS) | README에 없음 | README에 없음 | README에 없음 |
+| 방 허용 목록·전송 한도 | 있음 | README에 없음 | README에 없음 | README에 없음 |
 
-2026년 11월 30일 각 README 기준입니다. 틀린 내용은 이슈로 알려 주세요.
+2026년 12월 16일 각 README 기준입니다. 틀린 내용은 이슈로 알려 주세요.
 
 ## 개발
 

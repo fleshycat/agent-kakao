@@ -234,7 +234,7 @@ agent-kakao open-windows
 ### send
 
 ```text
-agent-kakao send <alias> [text] [--dry-run] [--op-id OP_ID] [--stdin]
+agent-kakao send <alias> [text] [--dry-run] [--op-id OP_ID] [--stdin] [--background-only]
 ```
 
 - `alias`: room alias from the allowlist, or an exact chat title when read_any is on
@@ -242,6 +242,7 @@ agent-kakao send <alias> [text] [--dry-run] [--op-id OP_ID] [--stdin]
 - `--dry-run`: show the room, last speaker and last 3 messages; send nothing (it still reads the room, opening it if closed)
 - `--op-id`: an id of your choice; the same id never sends twice (see send-result)
 - `--stdin`: read the message text from stdin, keeping it out of process arguments
+- `--background-only`: macOS CLI only: use an already open, allowlisted chat without activating KakaoTalk or opening a room (no --remove)
 
 ### send-result
 
@@ -283,7 +284,7 @@ agent-kakao wait <alias> [--timeout TIMEOUT]
 ### reply
 
 ```text
-agent-kakao reply <alias> [text] [--to-text TO_TEXT] [--sender SENDER] [--date DATE] [--time TIME] [--dry-run] [--stdin]
+agent-kakao reply <alias> [text] [--to-text TO_TEXT] [--sender SENDER] [--date DATE] [--time TIME] [--dry-run] [--stdin] [--background-only]
 ```
 
 - `alias`: room alias from the allowlist, or an exact chat title when read_any is on
@@ -294,11 +295,12 @@ agent-kakao reply <alias> [text] [--to-text TO_TEXT] [--sender SENDER] [--date D
 - `--time`: only a message of this minute, e.g. 오후 2:01 or 14:01
 - `--dry-run`: show the message it would reply to and the text; send nothing
 - `--stdin`: read the message text from stdin, keeping it out of process arguments
+- `--background-only`: macOS CLI only: use an already open, allowlisted chat without activating KakaoTalk or opening a room (no --remove)
 
 ### react
 
 ```text
-agent-kakao react <alias> [--to-text TO_TEXT] [--sender SENDER] [--date DATE] [--time TIME] [--type TYPE] [--remove]
+agent-kakao react <alias> [--to-text TO_TEXT] [--sender SENDER] [--date DATE] [--time TIME] [--type TYPE] [--remove] [--background-only]
 ```
 
 - `alias`: room alias from the allowlist, or an exact chat title when read_any is on
@@ -308,6 +310,7 @@ agent-kakao react <alias> [--to-text TO_TEXT] [--sender SENDER] [--date DATE] [-
 - `--time`: only a message of this minute, e.g. 오후 2:01 or 14:01
 - `--type`: the reaction: heart 사랑, like 엄지척, check 체크, smile 웃음, wow 놀라움, sad 슬픔
 - `--remove`: take your reaction off instead
+- `--background-only`: macOS CLI only: use an already open, allowlisted chat without activating KakaoTalk or opening a room (no --remove)
 
 ### edit
 

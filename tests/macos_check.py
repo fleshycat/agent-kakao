@@ -1868,6 +1868,151 @@ def target_of(win, h, text_, nth=1):
     return {"date": m["date"], "time": m["time"], "sender": m["sender"], "text": m["text"], "nth": nth, "of": len(msgs)}
 
 
+# --- background-only (#86) ---
+
+class BackgroundDesk:
+    """Two chats and the main window. The Window menu can select one without activating the app."""
+
+    def __init__(self, space=True, main=False):
+        self.first, self.chat = Room("처음"), ReplyRoom("모임", [("몇 시?", False)])
+        self.app = App(self.first, self.chat, space=space)
+        if main:
+            self.app.focused = self.app.main
+        self.before = self.app.focused
+        self.titles = [("처음", not space), ("모임", not space)]
+        self.menu = El("AXMenu")
+        self.app.el.a.update(AXFrontmost=False, AXMenuBar=El("AXMenuBar", El("AXMenuBarItem", self.menu, AXTitle="창")))
+        for name, window in [("처음", self.first.window), ("모임", self.chat.window), ("채팅", self.app.main)]:
+            self.menu.kids.append(El("AXMenuItem", AXTitle=name, AXEnabled=True,
+                                     on={"AXPress": lambda _, w=window: setattr(self.app, "focused", Same(w))}))
+        self.win = backend(self.app)
+        self.win.window_titles = lambda pid: self.titles
+        self.win.capture_allowed = lambda: True
+        self.win.front_pid = self.win.click = self.win.open_room = forbidden
+
+    def send(self):
+        with self.win.background_chat("모임") as hwnd:
+            self.win.send_text(hwnd, "안녕")
+
+
+def check_background():
+    for space, main in [(True, False), (True, True), (False, False)]:
+        d = BackgroundDesk(space, main)
+        d.send()
+        assert d.chat.send.done == ["AXPress"] and not d.first.send.done
+        assert d.app.focused == d.before and not d.win.background_restore_failed
+        assert [bool(i.done) for i in d.menu.kids] == [space and not main, space, main]
+        assert not d.app.el.sets and not d.chat.window.done and not d.first.window.done
+
+    for problem, expected in [("locked", "screen_locked"), ("front", "background_unavailable"),
+                              ("hidden", "background_unavailable"), ("missing grant", "no_screen_recording"),
+                              ("not open", "room_not_open"), ("duplicate title", "room_ambiguous"),
+                              ("duplicate item", "room_ambiguous"), ("other Space visible", "background_unavailable"),
+                              ("no restore", "background_unavailable"), ("menu missing", "background_unavailable")]:
+        d = BackgroundDesk()
+        if problem == "locked":
+            d.win.screen_locked = lambda: True
+        elif problem == "front":
+            d.app.el.a["AXFrontmost"] = True
+        elif problem == "hidden":
+            d.app.el.a["AXHidden"] = True
+        elif problem == "missing grant":
+            d.win.capture_allowed = lambda: False
+        elif problem == "not open":
+            d.titles.pop()
+            d.menu.kids.pop(1)
+        elif problem == "duplicate title":
+            d.app.focused = d.chat.window  # AX sees only this one, the other is behind it
+            d.titles.append(("모임", False))
+        elif problem == "duplicate item":
+            d.menu.kids.append(d.menu.kids[1])
+        elif problem == "other Space visible":
+            d.titles.append(("별도 창", True))
+        elif problem == "no restore":
+            d.menu.kids[0].a["AXEnabled"] = False
+        else:
+            d.app.el.a.pop("AXMenuBar")
+        assert code(d.send) == expected, problem
+        assert not d.chat.input.sets and not any(i.done for i in d.menu.kids), problem
+
+    d = BackgroundDesk()
+    with d.win.background_chat("모임") as hwnd:
+        target = target_of(d.win, hwnd, "몇 시?")
+        d.win.reply_text(hwnd, target, "세 시")
+        assert d.win.react(hwnd, target, "check") == {"verified": True}
+        assert code(lambda: d.win.react(hwnd, target, None)) == "background_unavailable"
+    assert d.chat.replies == [("몇 시?", "세 시")] and d.chat.picked == ["체크"] and d.app.focused == d.before
+
+    d = BackgroundDesk()
+    d.chat.last_area().on.clear()  # no menu. Even looking up the app to restore would call forbidden().
+    with d.win.background_chat("모임") as hwnd:
+        target = target_of(d.win, hwnd, "몇 시?")
+        assert code(lambda: d.win.reply_text(hwnd, target, "세 시")) == "menu_not_found"
+        assert code(lambda: d.win.react(hwnd, target, "check")) == "menu_not_found"
+    assert not d.chat.send.done and not d.app.el.sets and not d.chat.window.done
+
+    # The policy can change after the text was placed but before the button press.
+    d = BackgroundDesk()
+    def guard():
+        if d.chat.input.a.get("AXValue"):
+            raise KakaoError("background_unavailable")
+    with d.win.background_chat("모임", guard=guard) as hwnd:
+        assert code(lambda: d.win.send_text(hwnd, "안녕")) == "background_unavailable"
+    assert not d.chat.send.done and d.chat.input.a["AXValue"] == "" and d.app.focused == d.before
+
+    # The session locks while 전송 turns enabled. The caller gets the error and the box is cleared.
+    d = BackgroundDesk()
+    d.chat.send.a["AXEnabled"] = lambda: setattr(d.win, "screen_locked", lambda: True) or True
+    assert code(d.send) == "screen_locked" and not d.chat.send.done and d.chat.input.a["AXValue"] == ""
+    assert not d.menu.kids[0].done
+
+    # The app can stay inactive while a second chat with the same title appears or focus changes.
+    for duplicate in (True, False):
+        d = BackgroundDesk(space=False)
+        def changed():
+            if duplicate:
+                d.titles.append(("모임", False))
+            else:
+                d.app.focused = d.app.main
+            return True
+        d.chat.send.a["AXEnabled"] = changed
+        assert code(d.send) == "background_unavailable"
+        assert not d.chat.send.done and d.chat.input.a["AXValue"] == "" and not any(i.done for i in d.menu.kids)
+
+    # A person switches chats while a reply is prepared. Neither send nor restore over their choice.
+    d = BackgroundDesk()
+    d.chat.send.a["AXEnabled"] = lambda: setattr(d.app, "focused", d.app.main) or True
+    with d.win.background_chat("모임") as hwnd:
+        target = target_of(d.win, hwnd, "몇 시?")
+        assert code(lambda: d.win.reply_text(hwnd, target, "세 시")) == "background_unavailable"
+    assert not d.chat.send.done and not d.chat.replying_to and d.app.focused == d.app.main
+
+    d = BackgroundDesk()
+    original = d.chat._item
+
+    def take_over(area, item):
+        original(area, item)
+        d.app.el.a["AXFrontmost"] = True
+
+    d.chat._item = take_over
+    with d.win.background_chat("모임") as hwnd:
+        target = target_of(d.win, hwnd, "몇 시?")
+        assert code(lambda: d.win.react(hwnd, target, "check")) == "background_unavailable"
+    assert not d.chat.picked and not d.menu.kids[0].done
+
+    d = BackgroundDesk()
+    d.chat.input.a["AXValue"] = "초안"
+    assert code(d.send) == "input_not_empty" and d.app.focused == d.before
+    d.chat.input.a["AXValue"] = ""
+    d.menu.kids[0].on.clear()  # the restore press has no effect
+    d.send()
+    assert d.win.background_restore_failed and d.chat.send.done == ["AXPress"]
+    assert d.win._background is None
+
+
+check_background()
+
+
 rr = ReplyRoom("답장방", [("내일 회의 몇 시예요?", False, "오후 2:01"), ("네", True, "오후 2:02"), ("네", True, "오후 2:03"),
                         ("네", True, "오후 2:04")])
 rclock = Clock()

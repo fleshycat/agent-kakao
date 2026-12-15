@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 import unicodedata
+from contextlib import contextmanager
 from . import ax, macboard, macinput
 from .ax import AXFailure
 from ..errors import KakaoError
@@ -534,13 +535,16 @@ class MacOS:
 
     def __init__(self, pid_of=None, trusted=None, app=None, screen_locked=None, run=None,
                  sleep=None, clock=None, windows_of=None, capture_allowed=None, board=None, front_pid=None,
-                 click=None):
+                 click=None, window_titles=None):
         self.pid_of = pid_of or ax.pid_of
         self.trusted = trusted or ax.trusted
         self.make_app = app or ax.Element.app
         self.screen_locked = screen_locked or ax.screen_locked
         self.run = run or subprocess.run
         self.windows_of = windows_of or ax.windows_of
+        self.window_titles = window_titles or ax.window_titles
+        self._background = None
+        self.background_restore_failed = False
         self.capture_allowed = capture_allowed or ax.capture_allowed
         self.board = board or macboard  # the pasteboard: send_file only
         self.front_pid = front_pid or ax.front_pid
@@ -622,6 +626,113 @@ class MacOS:
                 if not e.stale:
                     raise
         return out
+
+    # --- opt-in background sends, replies and reactions ---
+
+    def _inactive(self, app):
+        if self.locked():
+            raise KakaoError("screen_locked", "the session is locked")
+        if app != self._app() or _get(app, "AXFrontmost") is not False or _get(app, "AXHidden") is True:
+            raise KakaoError("background_unavailable", "KakaoTalk must be running behind another app and not hidden")
+
+    def _window_item(self, app, title, off_space, main=False):
+        """Only select a window the server and the Window menu agree on. The main window has a fixed command."""
+        bar = _get(app, "AXMenuBar")
+        menus = [m for item in (_kids(bar) if bar else []) if _str(item, "AXTitle") == "창"
+                 for m in _kids(item) if _str(m, "AXRole") == "AXMenu"]
+        if len(menus) != 1:
+            raise KakaoError("background_unavailable", "the Window menu is unavailable")
+        label = "채팅" if main else title
+        items = [i for i in _kids(menus[0]) if _str(i, "AXRole") == "AXMenuItem" and _str(i, "AXTitle") == label]
+        windows = self.window_titles(self.pid)
+        if not windows or (off_space and any(visible for _, visible in windows)):
+            raise KakaoError("background_unavailable", "could not verify the windows on the other Space")
+        if not main:
+            count = sum(name == title for name, _ in windows)
+            if count > 1 or len(items) > 1:
+                raise KakaoError("room_ambiguous", "several windows have this title")
+            if not count and not items:
+                raise KakaoError("room_not_open", "the chat must already be open")
+            if not count or title == "채팅":
+                raise KakaoError("background_unavailable", "could not verify the chat window")
+        if len(items) != 1 or _get(items[0], "AXEnabled") is not True:
+            raise KakaoError("background_unavailable", "no unique enabled window menu item")
+        return items[0]
+
+    def _select_window(self, app, previous, title, main=False):
+        item = self._window_item(app, title, True, main)
+        self._inactive(app)
+        if _get(app, "AXFocusedWindow") != previous or _str(item, "AXTitle") != ("채팅" if main else title):
+            raise KakaoError("background_unavailable", "the selected window changed")
+        _quiet(item.perform, "AXPress")
+
+        def selected():
+            w = _get(app, "AXFocusedWindow")
+            if w is not None and (_str(w, "AXIdentifier") == MAIN_ID if main else _str(w, "AXTitle") == title):
+                return w
+        return self._wait(selected)
+
+    def _check_background(self, hwnd):
+        """Recheck the pinned AX object and the session immediately before a press."""
+        if self._background is None:
+            return
+        app, pinned, focused, guard = self._background
+        if (pinned != hwnd or _str(hwnd.element, "AXTitle") != pinned.title or hwnd.element not in self._windows(app)
+                or _get(app, "AXFocusedWindow") != focused):
+            raise KakaoError("background_unavailable", "the background chat changed")
+        if sum(name == pinned.title for name, _ in self.window_titles(self.pid)) != 1:
+            raise KakaoError("background_unavailable", "could not confirm a unique chat window")
+        self._inactive(app)
+        if guard is not None:
+            guard()  # settings may have changed while waiting for a menu or the send button
+
+    @contextmanager
+    def background_chat(self, title, guard=None):
+        """Pin one already-open chat. On another Space AXWindows can be empty. If necessary select the chat
+        inside the inactive app, then give the selection back only if it is still ours. Never activate the app."""
+        if self._background is not None:
+            raise KakaoError("background_unavailable", "another background chat is in use")
+        self.background_restore_failed = False
+        selected = None
+        try:
+            try:
+                app = self._app()
+                self._inactive(app)
+                if not self.capture_allowed():
+                    raise KakaoError("no_screen_recording", "Screen Recording is needed to check window titles")
+                matches = self.chat_windows().get(title, [])
+                old = _get(app, "AXFocusedWindow")
+                if not matches:
+                    main = old is not None and _str(old, "AXIdentifier") == MAIN_ID
+                    prior = _str(old, "AXTitle") if old is not None else None
+                    if not main and (not prior or prior == title):
+                        raise KakaoError("background_unavailable", "no window to restore")
+                    self._window_item(app, prior, True, main)
+                    selected = self._select_window(app, old, title)
+                    if selected is None:
+                        raise KakaoError("background_unavailable", "could not select the existing chat")
+                    matches = self.chat_windows().get(title, [])
+                if len(matches) != 1 or (selected is not None and matches[0].element != selected):
+                    raise KakaoError("room_ambiguous", "could not identify a single chat window")
+                hwnd = matches[0]
+                self._window_item(app, title, hwnd.element not in (_get(app, "AXWindows") or []))
+                self._background = app, hwnd, selected if selected is not None else old, guard
+                self._check_background(hwnd)
+            except AXFailure as e:
+                raise KakaoError("background_unavailable", "could not verify the background chat") from e
+            yield hwnd
+        finally:
+            self._background = None
+            if selected is not None:
+                try:
+                    if (_get(app, "AXFocusedWindow") == selected and _get(app, "AXFrontmost") is False
+                            and not self.locked() and _str(selected, "AXTitle") == title):
+                        still_old = _str(old, "AXIdentifier") == MAIN_ID if main else _str(old, "AXTitle") == prior
+                        if not still_old or self._select_window(app, selected, prior, main) != old:
+                            self.background_restore_failed = True
+                except Exception:
+                    # A failure restoring the selection must never turn a completed send into a retry.
+                    self.background_restore_failed = True
 
     def _chat(self, h, act=True):
         """The parts of the handle's window, after checking it still is the same chat window. With act (anything
@@ -965,6 +1076,7 @@ class MacOS:
         still holds exactly this text; after the press nothing raises, because AXPress reports kAXErrorFailure even
         when the message went out."""
         self._encodable(text)
+        self._check_background(hwnd)
         parts = self._chat(hwnd)
         self._guard_input(parts)
         box = parts["input"]
@@ -988,6 +1100,7 @@ class MacOS:
             if button is None:
                 raise KakaoError("control_not_found", "the 전송 button is missing or disabled; nothing was sent")
             self._chat(hwnd)
+            self._check_background(hwnd)
             self._still_ours(box, text, "was sent")
         except (KakaoError, AXFailure) as e:
             self._clear(box, placed)
@@ -1033,9 +1146,11 @@ class MacOS:
     def _same_row(self, hwnd, target, row, what):
         try:
             _, now = self._message_row(hwnd, target, what)
-            return now["el"] == row["el"] and _norm(now["body"]) == _norm(row["body"])
         except (KakaoError, AXFailure):
             return False
+        # The final check before pressing the chosen reaction, also used before entering reply mode.
+        self._check_background(hwnd)
+        return now["el"] == row["el"] and _norm(now["body"]) == _norm(row["body"])
 
     def _message_menu(self, hwnd, target, title, unavailable, what, fronts):
         """(row, enabled menu item titled `title`) on the target message, its menu left open. When the menu does not
@@ -1043,17 +1158,23 @@ class MacOS:
         the menu is tried once more; the app that had the front is appended to fronts, for the caller to give it
         back when done. Right before returning, the same element must still be the target and say the same, else the
         menu is cancelled."""
+        self._check_background(hwnd)
         parts, row = self._shown_row(hwnd, target, what)
         menu = self._menu(row["el"], required=False)
         if menu is None:
+            if self._background is not None:
+                raise KakaoError("menu_not_found", "the message menu did not open in the background")
             fronts.append(self.front_pid())
             self._activate(self._app(), hwnd, what)
             parts, row = self._shown_row(hwnd, target, what)
             menu = self._menu(row["el"])
         item = self._item(menu, title, unavailable)
-        if not self._same_row(hwnd, target, row, what):
+        try:
+            if not self._same_row(hwnd, target, row, what):
+                raise KakaoError("bubble_mismatch", f"the chat changed while the menu was open; nothing {what}")
+        except (KakaoError, AXFailure):
             self._cancel(menu)
-            raise KakaoError("bubble_mismatch", f"the chat changed while the menu was open; nothing {what}")
+            raise
         return row, item
 
     def _reply_mode(self, hwnd, body):
@@ -1108,6 +1229,7 @@ class MacOS:
             raise KakaoError("reply_unverified", "the reply bar did not show the message to reply to; nothing was sent")
         box, placed = parts["input"], (text,)
         try:
+            self._check_background(hwnd)
             try:
                 box.set("AXValue", text)
             except AXFailure:
@@ -1127,6 +1249,7 @@ class MacOS:
                 raise KakaoError("control_not_found", "the 전송 button is missing or disabled; nothing was sent")
             if not self._chat(hwnd)["replying"]:
                 raise KakaoError("input_not_empty", "the reply bar closed before the press; nothing was sent")
+            self._check_background(hwnd)
             self._still_ours(box, text, "was sent")
         except (KakaoError, AXFailure) as e:
             self._leave_reply(hwnd, placed)
@@ -1211,6 +1334,8 @@ class MacOS:
         Anything else raises react_remove_unavailable, because a click on someone else's chip would add a reaction."""
         if kind is not None and kind not in REACTION_KINDS:
             raise KakaoError("invalid_args", f"the reaction must be one of {', '.join(REACTION_KINDS)}")
+        if kind is None and self._background is not None:
+            raise KakaoError("background_unavailable", "removing a reaction requires the foreground")
         fronts = []
         try:
             return self._react_add(hwnd, target, kind, fronts) if kind else self._react_remove(hwnd, target, fronts)

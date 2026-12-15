@@ -333,7 +333,8 @@ COMMANDS = {
              "Never repeat a send whose result is sent: \"unknown\" or whose error retry is not safe.",
              [ALIAS, TEXT, ("--dry-run", {"type": "boolean"}, "show the room, last speaker and last 3 messages; send nothing (it still reads the room, opening it if closed)"),
               ("--op-id", {"type": "string"}, "an id of your choice; the same id never sends twice (see send-result)")],
-             lambda b, a: b.send(a["alias"], a["text"], dry_run=bool(a.get("dry_run")), op_id=a.get("op_id"))),
+             lambda b, a: b.send(a["alias"], a["text"], dry_run=bool(a.get("dry_run")), op_id=a.get("op_id"),
+                                 background_only=bool(a.get("background_only")))),
     "reply": ("send one message as a reply (인용 답장) to the message --to-text names",
               "Send one message as a reply quoting one loaded message of the room, named by its text (to_text) and "
               "narrowed by sender, date or time. Same rules and switches as send. When several messages fit, nothing "
@@ -341,7 +342,7 @@ COMMANDS = {
               [ALIAS, TEXT, TO_TEXT, *NARROW,
                ("--dry-run", {"type": "boolean"}, "show the message it would reply to and the text; send nothing")],
               lambda b, a: b.reply(a["alias"], a["text"], required(a, "to_text"), a.get("sender"), a.get("date"),
-                                   a.get("time"), dry_run=bool(a.get("dry_run")))),
+                                   a.get("time"), dry_run=bool(a.get("dry_run")), background_only=bool(a.get("background_only")))),
     "react": ("put a reaction (공감) on the message --to-text names, or take yours off with --remove",
               "Put a reaction on one loaded message of the room, named by its text (to_text) and narrowed by sender, "
               "date or time, or take your reaction off (remove). Needs the same switches as send. When several "
@@ -353,7 +354,7 @@ COMMANDS = {
                 "smile 웃음, wow 놀라움, sad 슬픔"),
                ("--remove", {"type": "boolean"}, "take your reaction off instead")],
               lambda b, a: b.react(a["alias"], required(a, "to_text"), a.get("type"), bool(a.get("remove")),
-                                   a.get("sender"), a.get("date"), a.get("time"))),
+                                   a.get("sender"), a.get("date"), a.get("time"), background_only=bool(a.get("background_only")))),
     "send-result": ("what happened to a send with this --op-id (checks the room again if unknown)",
                     "Report the outcome of a send made with op_id, without sending again. When the outcome was "
                     "unknown, reads the room to see whether the message is there.",
@@ -719,6 +720,8 @@ MAX_TIMEOUT, MAX_N = 600, 500
 
 def checked(args, arguments):
     """Validate MCP arguments against the command's schema and clamp the open-ended ones."""
+    if "background_only" in arguments or "background-only" in arguments:
+        raise KakaoError("invalid_args", "--background-only is CLI only")
     out = {}
     for flag, schema, _ in args:
         key = flag.lstrip("-").replace("-", "_")
@@ -837,6 +840,9 @@ def parser():
         if any(a[0] == "text" for a in args):
             p.add_argument("--stdin", action="store_true", help="read the message text from stdin, keeping it out of "
                                                                  "process arguments")
+        if name in ("send", "reply", "react"):
+            p.add_argument("--background-only", action="store_true", help="macOS CLI only: use an already open, "
+                           "allowlisted chat without activating KakaoTalk or opening a room (no --remove)")
     p = sub.add_parser("add", help="allow a room (exact window title); only the user should do this")
     p.add_argument("alias"), p.add_argument("title")
     mode = p.add_mutually_exclusive_group()

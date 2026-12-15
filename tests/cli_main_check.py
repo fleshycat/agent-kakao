@@ -10,9 +10,10 @@ import os
 import subprocess
 import sys
 
-from fakes import ROOM, capture, json_values, room, run_all
+from fakes import FakeWin, ROOM, capture, json_values, room, run_all
 
 from agent_kakao import __version__, cli
+from agent_kakao.errors import KakaoError
 
 
 @contextlib.contextmanager
@@ -44,6 +45,121 @@ class FakeRun:
         if self.raises:
             raise self.raises
         return subprocess.CompletedProcess(cmd, self.returncode, self.stdout, b"pip says no")
+
+
+class BackgroundWin(FakeWin):
+    """The backend selects an existing window, then releases it even on failure."""
+    background_restore_failed = False
+    selections = 0
+    selected = False
+
+    @contextlib.contextmanager
+    def background_chat(self, title, guard):
+        assert not self.selected and title == ROOM["title"]
+        self.guard = guard
+        if self.locked():
+            raise KakaoError("screen_locked")
+        self.selections += 1
+        self.selected = True
+        try:
+            yield 1
+        finally:
+            self.selected = False
+
+    def read_raw(self, hwnd):
+        assert self.selected and hwnd == 1, "both the initial read and verification must use the pinned chat"
+        return super().read_raw(hwnd)
+
+
+def test_background_flag_covers_one_send_reply_or_reaction_under_the_ui_lock():
+    with room({"a": ROOM}, win=BackgroundWin()) as c:
+        c.win.lines = ["[상대] [09:01] hello"]
+        depths = []
+        send = c.win.send_text
+        c.win.send_text = lambda hwnd, text: (depths.append(c.b._lock_depth), send(hwnd, text))
+        rc, env, _ = main(c, "send", "a", "--stdin", "--op-id", "op", "--background-only", stdin="hi")
+        assert rc == 0 and env["data"]["verified"] and not c.win.selected
+        assert main(c, "send", "a", "hi", "--op-id", "op", "--background-only")[1]["data"]["duplicate_op"]
+        assert c.win.selections == 1 and c.win.sent == ["hi"]
+        rc, env, _ = main(c, "reply", "a", "yes", "--to-text", "hello", "--background-only")
+        assert rc == 0 and env["data"]["reply_to"]["text"] == "hello" and c.win.sent == ["hi", "yes"]
+        assert depths == [1, 1]
+        c.win.background_restore_failed = True
+        rc, env, _ = main(c, "react", "a", "--type", "check", "--to-text", "hello", "--background-only")
+        assert rc == 0 and env["data"]["verified"] and env["data"]["background_restore_failed"]
+        assert c.win.selections == 3 and not c.win.selected and not c.asked
+        assert main(c, "react", "a", "--remove", "--to-text", "hello", "--background-only")[1]["error"]["code"] == "invalid_args"
+        assert c.win.selections == 3
+
+
+def test_background_does_not_open_queue_or_fall_back_to_another_window():
+    with room({"a": {**ROOM, "queue_when_locked": True}}, win=BackgroundWin()) as c:
+        c.win.is_locked = True
+        assert main(c, "send", "a", "hi", "--background-only")[1]["error"]["code"] == "screen_locked"
+        assert not c.b.state().get("queue")
+        c.win.is_locked = False
+        c.win.openable.add(ROOM["title"])
+        for windows in ({}, {"방": [2]}, {"방": [1, 2]}):
+            c.win.chat_windows = lambda: windows
+            rc, env, _ = main(c, "send", "a", "hi", "--dry-run", "--background-only")
+            assert rc == 1 and env["error"]["code"] == "background_unavailable" and not c.win.selected
+        assert not c.win.calls and not c.win.sent
+
+
+def test_background_refuses_before_selecting_or_approving():
+    for cfg, settings, error in (
+        ({}, {"send_any": True}, "room_not_allowed"),
+        ({"a": ROOM}, {"send_enabled": False}, "send_disabled"),
+        ({"a": {**ROOM, "send": False}}, {}, "send_disabled"),
+        ({"a": ROOM}, {"safe_mode": "strict"}, "safe_mode"),
+        ({"a": ROOM}, {"defaults": {"approve": True}}, "background_unavailable"),
+    ):
+        with room(cfg, win=BackgroundWin(), **settings) as c:
+            for args in (("send", "a", "hi"), ("reply", "a", "ok", "--to-text", "hi"),
+                         ("react", "a", "--to-text", "hi", "--type", "check")):
+                assert main(c, *args, "--background-only")[1]["error"]["code"] == error
+            assert not c.win.selections and not c.win.calls and not c.asked
+    with room({"a": ROOM}) as c:
+        assert main(c, "send", "a", "hi", "--background-only")[1]["error"]["code"] == "background_unsupported"
+        assert not c.win.sent
+
+
+def test_background_rechecks_strict_mode_at_selection_and_config_at_the_button():
+    for args in (("send", "a", "hi"), ("reply", "a", "hi", "--to-text", "hello"),
+                 ("react", "a", "--to-text", "hello", "--type", "check")):
+        with room({"a": ROOM}, win=BackgroundWin()) as c:
+            safe = c.b._safe
+            def switch(action):
+                safe(action)
+                c.config(safe_mode="strict")
+            with stubbed(c.b, "_safe", switch):
+                assert main(c, *args, "--background-only")[1]["error"]["code"] == "safe_mode"
+            assert not c.win.selections and not c.win.sent
+
+    with room({"a": ROOM}, win=BackgroundWin()) as c:
+        def press(hwnd, text):
+            c.b.config_path.write_text("{", "utf-8")
+            c.win.guard()
+            raise AssertionError("must stop before pressing")
+        c.win.send_text = press
+        assert main(c, "send", "a", "hi", "--background-only")[1]["error"]["code"] == "background_unavailable"
+        assert not c.win.selected
+
+
+def test_background_rechecks_config_draft_and_send_result():
+    with room({"a": ROOM}, win=BackgroundWin()) as c:
+        assert main(c, "send", "a", "hi", "--background-only", "--dry-run")[1]["data"]["dry_run"]
+        c.win.draft = True
+        assert main(c, "send", "a", "hi", "--background-only")[1]["error"]["code"] == "input_not_empty"
+        c.win.draft = False
+        with stubbed(c.win, "check_input", lambda h: c.config(send_enabled=False)):
+            assert main(c, "send", "a", "hi", "--background-only")[1]["error"]["code"] == "background_unavailable"
+        assert not c.win.sent and not c.win.selected
+        c.config(send_enabled=True)
+        c.win.send_text = lambda hwnd, text: c.win.sent.append(text)  # no new bubble to verify
+        for _ in range(2):
+            assert main(c, "send", "a", "hi", "--op-id", "once", "--background-only")[1]["data"]["sent"] == "unknown"
+        assert c.win.sent == ["hi"] and not c.win.selected
 
 
 # --- exit codes and the envelope ---

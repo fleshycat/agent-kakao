@@ -389,11 +389,23 @@ agent-kakao send me "회의 6시로 변경"
 "@ | agent-kakao send me --stdin
 ```
 
-`--dry-run`은 보낼 방, 보낼 내용, 마지막으로 말한 사람, 최근 3개 메시지만 보여주고 보내지 않습니다. 방은 읽으므로 닫혀 있으면 열립니다.
+`--dry-run`은 보낼 방, 보낼 내용, 마지막으로 말한 사람, 최근 3개 메시지만 보여주고 보내지 않습니다. 기본적으로 닫힌 방은 읽기 위해 엽니다.
 
 ```powershell
 agent-kakao send family "저녁 7시 괜찮아요" --dry-run
 ```
+
+**macOS에서 카톡을 맨 앞으로 가져오지 않으려면** CLI에서 `send`, `reply`, `react --type`에 `--background-only`를 붙입니다(`react --remove` 제외). 허용 목록에 미리 등록하고 전송을 켠 방에서만 쓸 수 있습니다.
+
+```bash
+agent-kakao send club "토요일에 만나요" --background-only
+agent-kakao reply club "네, 좋아요" --to-text "세 시 어때요?" --background-only
+agent-kakao react club --to-text "장소는 도서관이에요" --type check --background-only
+```
+
+모든 Space의 창 제목(Core Graphics)을 카톡의 한국어 **창** 메뉴와 대조하므로 실행 앱에 화면 기록 권한이 필요합니다. 다른 Space에 열린 방은 카톡 안에서 잠시 선택하고, 사용자 개입이 없으면 이전 창으로 선택을 되돌립니다.
+
+화면이 잠겼거나 카톡이 이미 맨 앞이거나 승인 대화상자가 필요하면 멈춥니다. 방이 닫혀 있거나 대상이 모호해도 멈춥니다. `--dry-run`을 함께 써도 닫힌 방을 열지 않으며, 대기열에 넣거나 카톡을 맨 앞으로 가져와 재시도하지 않습니다. 오류가 나거나 결과가 `unknown`이면 다시 보내지 말고 카톡에서 확인하세요.
 
 `--op-id`에 작업 ID를 주면 같은 ID로는 두 번 보내지 않습니다. 결과는 `send-result`로 다시 확인합니다. 잠금 중이라 대기열에 들어간 전송은 `flush`나 `run`이 보낸 뒤 실제 결과로 바뀌고, `cancel`로 취소하면 `sent: false, cancelled: true`가 됩니다.
 

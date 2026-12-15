@@ -164,6 +164,7 @@ class Bridge:
     def __init__(self, win=None, approve=approve_dialog, data=DATA, config=CONFIG, now=time.time, sleep=time.sleep):
         self._win, self.approve, self.data, self.config_path = win, approve, pathlib.Path(data), pathlib.Path(config)
         self.now, self.sleep = now, sleep
+        self._background = None
 
     def lock(self):
         """One KakaoTalk action at a time across CLI and MCP processes: they share the clipboard, focus and mouse.
@@ -327,9 +328,15 @@ class Bridge:
         return self._win
 
     def config(self):
-        if not self.config_path.exists():
-            return {"rooms": {}}
-        return json.loads(self.config_path.read_text("utf-8"))
+        try:
+            cfg = json.loads(self.config_path.read_text("utf-8")) if self.config_path.exists() else {"rooms": {}}
+        except (ValueError, OSError) as exc:
+            if self._background is None:
+                raise
+            raise KakaoError("background_unavailable", "could not recheck the configuration") from exc
+        if self._background is not None and cfg != self._background[0]:
+            raise KakaoError("background_unavailable", "the configuration changed during the action")
+        return cfg
 
     def _safe(self, action):
         """Refuse a higher-risk action while safe mode is on (or, for sends, strict). Only a person at a terminal
@@ -356,6 +363,11 @@ class Bridge:
 
     def hwnd(self, room):
         found = self.win.chat_windows().get(room["title"], [])
+        if self._background is not None:
+            self.config()  # recheck the allowlist and switches before using the pinned window
+            if found != [self._background[1]]:
+                raise KakaoError("background_unavailable", "the background chat changed")
+            return found[0]
         if not found and self.var(room, "auto_open"):
             found = [self.win.open_room(room["title"])]
         if not found:
@@ -363,6 +375,31 @@ class Bridge:
         if len(found) > 1:
             raise KakaoError("room_ambiguous", "several windows have this title")
         return found[0]
+
+    def _background_action(self, alias, action, run, dry_run=False):
+        """Under the usual UI lock, bind one action (including its read-back) to one existing window."""
+        cfg = self.config()
+        room = cfg.get("rooms", {}).get(alias)
+        if not room:
+            raise KakaoError("room_not_allowed", "background mode requires an allowlisted alias")
+        self._background = cfg, None
+        try:
+            if not dry_run:
+                self._safe(action)
+            if not cfg.get("send_enabled", True) or not self.var(room, "send"):
+                raise KakaoError("send_disabled", "sending must be enabled for this room")
+            if self.var(room, "approve"):
+                raise KakaoError("background_unavailable", "this room requires an approval dialog")
+            if not hasattr(self.win, "background_chat"):
+                raise KakaoError("background_unsupported", "background mode is available on macOS only")
+            with self.win.background_chat(room["title"], guard=self.config) as hwnd:
+                self._background = cfg, hwnd
+                result = run()
+        finally:
+            self._background = None
+        if self.win.background_restore_failed:
+            result["background_restore_failed"] = True
+        return result
 
     def rooms(self):
         open_titles = set(self.win.chat_windows())
@@ -704,7 +741,8 @@ class Bridge:
         self.win.check_input(self.hwnd(room))
         return state, now
 
-    def send(self, alias, text, queue=True, approved=False, dry_run=False, op_id=None, from_queue=False):
+    def send(self, alias, text, queue=True, approved=False, dry_run=False, op_id=None, from_queue=False,
+             background_only=False):
         """Send one message. dry_run shows what would happen and sends nothing. op_id makes the send idempotent:
         the same id never sends twice, and send_result(op_id) reports its outcome. from_queue is flush sending a
         queued op_id's item: past its "queued" record, which flush then settles."""
@@ -717,7 +755,12 @@ class Bridge:
         if not dry_run:
             self._safe("send")  # strict only; also catches sends from flush, autoreply and a watch hook's CLI call
         try:
-            result = self._send(alias, text, queue, approved, dry_run, op_id)
+            if background_only:
+                def run():
+                    return self._send(alias, text, False, False, dry_run, op_id)
+                result = self._background_action(alias, "send", run, dry_run)
+            else:
+                result = self._send(alias, text, queue, approved, dry_run, op_id)
         except KakaoError:
             if op_id and not dry_run and not from_queue:  # every raise in _send comes before Enter: nothing was sent
                 state = self.state()
@@ -864,20 +907,24 @@ class Bridge:
         return {"ambiguous": True, "candidates": candidates,
                 "note": "several messages fit; nothing was done. Narrow it with --sender, --date or --time"}
 
-    def reply(self, alias, text, to_text, sender=None, date=None, time=None, dry_run=False):
+    def reply(self, alias, text, to_text, sender=None, date=None, time=None, dry_run=False, background_only=False):
         """Send one message as a reply (인용 답장) to the one loaded message that to_text names, under every rule of
         send. Several fitting messages send nothing and come back as candidates."""
         if not dry_run:
             self._safe("reply")
-        return self._send(alias, text, False, False, dry_run, None,
-                          to={"text": to_text, "sender": sender, "date": date, "time": time})
+        def run():
+            return self._send(alias, text, False, False, dry_run, None,
+                              to={"text": to_text, "sender": sender, "date": date, "time": time})
+        return self._background_action(alias, "reply", run, dry_run) if background_only else run()
 
-    def react(self, alias, to_text, kind=None, remove=False, sender=None, date=None, time=None):
+    def react(self, alias, to_text, kind=None, remove=False, sender=None, date=None, time=None, background_only=False):
         """Put a reaction (공감) on the one loaded message that to_text names, or take yours off with remove. Behind
         the same switches as sending, the room's approval, the per-minute limit (a reaction counts as one send there)
         and the unconfirmed-send circuit; several fitting messages change nothing. The limits meant for messages
         (max_sends, min_interval_s, the duplicate window, reply_wait_s) do not apply: nothing is written to the room."""
         self._safe("react")
+        if remove and background_only:
+            raise KakaoError("invalid_args", "--remove needs a real click and cannot run with --background-only")
         cfg, room = self.config(), self.room(alias)
         if not cfg.get("send_enabled", True) or not self.var(room, "send"):
             raise KakaoError("send_disabled", "reactions need the same switches as sending")
@@ -885,6 +932,13 @@ class Bridge:
             raise KakaoError("invalid_args", "give --type or --remove, not both")
         if not remove and kind not in REACTIONS:
             raise KakaoError("invalid_args", f"--type must be one of {', '.join(REACTIONS)}")
+        if background_only:
+            def run():
+                return self._react(alias, self.room(alias), to_text, kind, remove, sender, date, time)
+            return self._background_action(alias, "react", run)
+        return self._react(alias, room, to_text, kind, remove, sender, date, time)
+
+    def _react(self, alias, room, to_text, kind, remove, sender, date, time):
         if not getattr(self.win, "REACTIONS", ()):
             raise KakaoError("react_unsupported", "reactions work on macOS only for now; nothing was changed")
         state = self.state()

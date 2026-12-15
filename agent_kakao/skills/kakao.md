@@ -106,7 +106,7 @@ agent-kakao skills get kakao       # this guide; `skills list` for the others
 
 `read` sees only what the window has loaded (about 10 messages when it opens). Use `history` for older messages, then read the log file it returns. Logs are JSON lines: `date`, `time`, `sender`, `text`.
 
-With `history_export` on in config.json (Windows), `history` reads KakaoTalk's own save of the chat in seconds and returns `source: "export"`. When that fails it scrolls as before and returns `source: "scroll"` with `export_error` (why). The log is the same either way. If `export_leftover` is there, tell the person: each path is a whole chat in plain text that could not be deleted (the next `history` tries again).
+With `history_export` on in config.json (Windows), `history` reads KakaoTalk's own save of the chat in seconds and returns `source: "export"`. When that fails it scrolls as before and returns `source: "scroll"` with `export_error` (why). The log is the same either way. If `export_leftover` is there, tell the person: each entry is a whole chat in plain text that could not be deleted, or the place (file name and folder) where a failed save may have put one. The next `history` deletes only those in `saved-chats`; the person should check and delete the others.
 
 ### How much a read covers
 

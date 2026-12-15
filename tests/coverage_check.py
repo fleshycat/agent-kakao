@@ -262,6 +262,12 @@ def test_history_tells_of_a_saved_chat_it_could_not_delete():
             assert out["export_leftover"] == [str(stuck)] and out["messages"] == 2
 
 
+def test_history_tells_where_a_failed_save_may_have_gone():
+    with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+        c.win.lines, c.win.export_error, c.win.export_lost = lines(2), "export_timeout", "KakaoTalk_방.txt (주소: 문서)"
+        assert c.b.history("a")["export_leftover"] == ["KakaoTalk_방.txt (주소: 문서)"]
+
+
 def test_history_export_that_stops_short_falls_back():
     with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
         c.win.lines = lines(6)

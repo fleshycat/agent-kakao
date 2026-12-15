@@ -1178,6 +1178,25 @@ def test_export_all_reads_and_deletes_a_save_that_went_to_the_dialogs_own_folder
     assert [f.name for f in other.iterdir()] == ["KakaoTalk_내가저장.txt"] and list(folder.iterdir()) == []
 
 
+def test_export_all_says_where_a_save_it_cannot_find_may_be():
+    win, world, hwnd, folder = saving()
+    world.save_folder, world.save_deaf, seen = tempfile.mkdtemp(), True, win._dialog_default
+    win._dialog_default = lambda d, n: (None, seen(d, n)[1])  # the address bar names no path, as for Documents
+    assert code(lambda: win.export_all(hwnd, folder)) == "export_timeout"
+    assert "KakaoTalk_방.txt" in win.export_lost and world.save_folder in win.export_lost
+    world.save_deaf = False
+    win.export_all(hwnd, folder)
+    assert win.export_lost is None, "a save that worked leaves nothing"
+
+
+def test_open_room_gives_everything_back_when_kakaotalk_hangs():
+    win, world, _ = make([Room("방")])
+    world.hung = {0x000C}
+    assert code(lambda: win.open_room("방")) == "kakao_not_responding" and world.fg == world.other.h
+    attached = [e[1:] for e in world.log if e[0] == "attach"]
+    assert sorted(t for t, on in attached if on) == sorted(t for t, on in attached if not on) != []
+
+
 def test_export_all_never_deletes_a_file_that_was_in_the_dialogs_folder():
     win, world, hwnd, folder = saving()
     world.save_folder = tempfile.mkdtemp()

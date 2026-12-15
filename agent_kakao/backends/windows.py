@@ -356,11 +356,11 @@ class Win32:
             time.sleep(0.25)
         raise KakaoError("search_unavailable")
 
-    def _search(self, edit, text):
+    def _search(self, edit, text, required=True):
         buf = ctypes.create_unicode_buffer(text)
-        self._send(edit, self.WM_SETTEXT, 0, ctypes.addressof(buf))
+        self._send(edit, self.WM_SETTEXT, 0, ctypes.addressof(buf), required)
         en_change = (0x0300 << 16) | self.u.GetDlgCtrlID(edit)
-        self._send(self.u.GetParent(edit), 0x0111, en_change, edit)
+        self._send(self.u.GetParent(edit), 0x0111, en_change, edit, required)
 
     def _double_click(self, hwnd, x, y):
         point = (y << 16) | x
@@ -402,7 +402,7 @@ class Win32:
             raise KakaoError("room_not_found", f"no room with exactly this title. {hint}")
         finally:
             if edit:
-                self._search(edit, "")
+                self._search(edit, "", required=False)  # the rest of this cleanup must run
             # Only an attached thread may hand the foreground back.
             if previous and previous != main:
                 self.u.SetForegroundWindow(previous)
@@ -739,7 +739,8 @@ class Win32:
             if not dialog:
                 if self.u.IsWindow(picker):
                     self.u.PostMessageW(picker, 0x0111, 2, 0)  # only the picker this call opened
-                raise KakaoError("file_dialog_not_found", "KakaoTalk did not show its send dialog; nothing sent")
+                raise KakaoError("file_dialog_not_found", "KakaoTalk did not show its send dialog; nothing sent. If that "
+                                 "dialog still appears, close it: Enter would send the file")
             rect = self._rect(dialog)
             if not (200 <= rect.right - rect.left <= 420 and 120 <= rect.bottom - rect.top <= 600):
                 raise KakaoError("file_dialog_not_found", "the new window does not look like the send dialog; nothing sent")
@@ -764,25 +765,27 @@ class Win32:
                 self.u.SetForegroundWindow(previous_window)
 
     def _dialog_default(self, dialog, name):
-        """The file a save dialog writes if it ignores a new name: its suggested name in the folder its address bar
-        shows. None when that cannot be read or the file is already there (then it is the person's)."""
+        """(file, where) a save dialog writes to if it ignores a new name: its suggested name in the folder its address
+        bar shows. file is None when the bar shows no path (it names Documents, say) or the file is already there
+        (then it is the person's); where says the place in words either way."""
         address = next((t for k in self._children(dialog) if self._text(self.u.GetClassNameW, k) == "ToolbarWindow32"
                         and ": " in (t := self._control_text(k))), "")
         suggested, folder = self._control_text(name), pathlib.Path(address.partition(": ")[2])
-        if not suggested or not address or not folder.is_absolute():
-            return None
-        f = folder / (suggested if suggested.lower().endswith(".txt") else suggested + ".txt")
-        return None if f.exists() else f
+        suggested = suggested if suggested.lower().endswith(".txt") else suggested + ".txt"
+        f = folder / suggested
+        return f if address and folder.is_absolute() and not f.exists() else None, f"{suggested} ({address or '?'})"
 
     def export_all(self, hwnd, folder):
         """The room's whole history through KakaoTalk's own save (Ctrl+S): the same text a copy gives, after a header
         line. It is saved to a new file of its own in folder, read, then deleted; nothing else in folder is touched.
         Only a save dialog this chat window owns and this call opened is used, and the progress window the save
-        leaves is closed (WM_CLOSE), never pressed."""
+        leaves is closed (WM_CLOSE), never pressed. export_lost then says where a saved chat may be left that this call
+        could not read or delete, or is None."""
+        self.export_lost = None
         edit = self.check_input(hwnd)
         previous_window = self.u.GetForegroundWindow()
         target = pathlib.Path(folder) / f"{EXPORT_PREFIX}{uuid.uuid4().hex}.txt"
-        dialog = progress = stray = None
+        dialog = progress = stray = where = text = None
         ours = False  # only a file this call asked KakaoTalk to write is ever deleted
         before = set(self._process_windows(hwnd, "#32770"))
 
@@ -837,7 +840,7 @@ class Win32:
                          if self._text(self.u.GetClassNameW, k) == "Button" and self.u.GetDlgCtrlID(k) == 1), None)
             buf = ctypes.create_unicode_buffer(str(target))
             if name:
-                stray = self._dialog_default(dialog, name)
+                stray, where = self._dialog_default(dialog, name)
                 # Not WM_SETTEXT: the box then shows the new path, but the dialog is not told and saves under its own
                 # name in its last folder. Replacing the selection tells it, as typing does.
                 self._send(name, 0x00B1, 0, -1, required=False)  # EM_SETSEL, all
@@ -859,7 +862,7 @@ class Win32:
                 if now != last or (now < 0 and (alive(dialog) or alive(progress))):
                     last, since = now, time.time()
                 elif now < 0 and time.time() - since >= EXPORT_NO_FILE_S:
-                    raise KakaoError("export_timeout", "KakaoTalk closed its save dialog but wrote no file")
+                    raise KakaoError("export_timeout", "KakaoTalk closed its save dialog, but no file came")
                 elif last > 0 and time.time() - since >= EXPORT_STABLE_S and not alive(dialog):
                     break
                 if time.time() > deadline:
@@ -876,10 +879,14 @@ class Win32:
                     self.u.PostMessageW(d, 0x0111, 2, 0)  # IDCANCEL, only dialogs this call's presses opened
             if alive(progress):
                 self.u.PostMessageW(progress, 0x0010, 0, 0)  # WM_CLOSE: its buttons open a folder or confirm
-            for f in (target, stray) if ours else ():
+            if ours:
+                f = saved()  # stray only when nothing is at target: else a file there is not this call's
                 with contextlib.suppress(OSError):
-                    if f:
-                        f.unlink(missing_ok=True)
+                    f.unlink(missing_ok=True)
+                if f == stray and f.exists():
+                    self.export_lost = str(f)
+                elif text is None:  # it may have gone elsewhere, or still be on its way
+                    self.export_lost = where
             if previous_window and previous_window != hwnd:
                 self.u.SetForegroundWindow(previous_window)
 
@@ -1026,7 +1033,7 @@ class Win32:
             raise KakaoError("room_not_found", "no chat-list row with exactly this title")
         finally:
             if edit and self.u.IsWindow(edit):
-                self._search(edit, "")
+                self._search(edit, "", required=False)  # the rest of this cleanup must run
             scr.move(*cursor)
 
     CHIP_Y = 152  # middle of the filter chips row, in main-window pixels: where clicks go

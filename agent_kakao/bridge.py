@@ -10,8 +10,9 @@ import sys
 import tempfile
 import time
 from .errors import KakaoError
-from .messages import (URL_RE, clock_fits, find_messages, minutes_apart, new_since, new_since_at, overview, parse, same_message,
-                       same_text, search_messages, truncated, when)
+from .messages import (URL_RE, as_logged, clock_fits, export_tail, export_title, find_messages, minutes_apart,
+                       new_since, new_since_at, overview, parse, same_message, same_text, search_messages, truncated,
+                       when)
 from . import backends
 from .backends import approve_dialog
 from .backends import ocr as ocr_mod
@@ -20,6 +21,15 @@ from .backends import ocr as ocr_mod
 HOME = pathlib.Path(os.environ.get("AGENT_KAKAO_HOME") or pathlib.Path.home() / ".agent-kakao")
 CONFIG = HOME / "config.json"
 DATA = HOME / "data"
+
+# history with "history_export": these failures of KakaoTalk's own save fall back to scrolling. control_not_found is
+# a chat window without a visible input box (a room you cannot write in), which scrolling reads fine. Anything else
+# (KakaoTalk not running, the clipboard holding a file) would stop the scroll too, so it is raised as it is.
+EXPORT_FALLBACK = frozenset({"control_not_found", "focus_failed", "input_not_empty", "screen_locked", "save_dialog_not_found",
+                             "save_dialog_unexpected", "export_timeout", "export_unreadable", "export_room_mismatch",
+                             "export_incomplete"})
+# The names the backend's export_all gives its files. Only these are ever swept from saved-chats.
+EXPORT_FILES = "agent-kakao-export-" + "[0-9a-f]" * 32 + ".txt"
 
 
 # Risk variables. Each can be set in a room, then in config "defaults", then here.
@@ -692,7 +702,17 @@ class Bridge:
         room = self.room(alias)
         was_open = room["title"] in self.win.chat_windows()
         hwnd = self.hwnd(room)
-        current = parse(self.win.read_all(hwnd))
+        current, source, export_error = None, "scroll", None
+        self._sweep_exports()  # what a run that was killed, or a file KakaoTalk still held, left behind
+        if self.config().get("history_export") and hasattr(self.win, "export_all"):
+            try:
+                current, source = self._exported(room, hwnd), "export"
+            except KakaoError as e:
+                if e.code not in EXPORT_FALLBACK:
+                    raise
+                export_error = e.code
+        if current is None:
+            current = parse(self.win.read_all(hwnd))
         meta = self._meta(len(current))
         load = getattr(self.win, "last_load", None)
         reason = load.get("stop_reason", "unknown") if isinstance(load, dict) else "unknown"
@@ -703,17 +723,53 @@ class Bridge:
         if merged:
             # The load stopped short or local history was cleared; keep the log and add only what is new.
             saved_from = self._saved_from(alias, saved) or [None] * len(saved)
-            fresh = new_since(saved, current, saved_from, clocks)
+            fresh = new_since(saved, as_logged(saved, current) if source == "export" else current, saved_from, clocks)
+            fresh = current[len(current) - len(fresh):]  # always the end of current, here with its own texts
             current, froms = saved + fresh, saved_from + froms[len(froms) - len(fresh):]
         stored = self._write_log(alias, current, froms, self.var(room, "keep_messages"))
         if not was_open:
             self.win.close_window(hwnd)
         trimmed = len(stored) < len(current)
-        # end_of_list (no 지난 대화 보기 row left) is not proven to be the room's first message: never complete.
-        return {"untrusted": True, "messages": len(current), "senders": sorted({m["sender"] for m in current}),
-                "first": current[0]["date"] if current else None, "log": str(self._log(alias)),
-                "coverage": coverage(stored, trimmed, False, "limit" if trimmed else reason, skipped=meta["skipped"],
-                                     merged_with_log=merged, older_hidden=meta["older_hidden"])}
+        # end_of_list (no 지난 대화 보기 row left) is not proven to be the room's first message, nor is a save of only
+        # what this PC holds (exported): never complete.
+        out = {"untrusted": True, "messages": len(current), "senders": sorted({m["sender"] for m in current}),
+               "first": current[0]["date"] if current else None, "log": str(self._log(alias)), "source": source,
+               "coverage": coverage(stored, trimmed, False, "limit" if trimmed else reason, skipped=meta["skipped"],
+                                    merged_with_log=merged, older_hidden=meta["older_hidden"])}
+        if export_error:
+            out["export_error"] = export_error
+        left = self._sweep_exports()
+        if left:
+            out["export_leftover"] = left
+        return out
+
+    def _sweep_exports(self):
+        """Delete the saved chats history_export made, and return the paths of those that could not be deleted: each is
+        a whole chat in plain text. History holds the UI lock, so none of them is another run's."""
+        left = []
+        for f in (self.data.parent / "saved-chats").glob(EXPORT_FILES):
+            try:
+                f.unlink(missing_ok=True)
+            except OSError:
+                left.append(str(f))
+        return left
+
+    def _exported(self, room, hwnd):
+        """The room's messages from KakaoTalk's own save (history_export), their newest swapped for the window's copies
+        so the next read lines up with the log. A save that cannot be trusted to be this room's whole chat is a
+        KakaoError with a code in EXPORT_FALLBACK, and nothing of it is kept."""
+        folder = self.data.parent / "saved-chats"  # the save dialog opens here next time, also for the person
+        folder.mkdir(parents=True, exist_ok=True)
+        raw = self.win.export_all(hwnd, folder)
+        title = export_title(raw)
+        if title is None:
+            raise KakaoError("export_unreadable", "KakaoTalk's saved chat does not start with the header it is known by")
+        if title != room["title"]:
+            raise KakaoError("export_room_mismatch", "KakaoTalk's saved chat is of another room")
+        messages = export_tail(parse(raw), parse(self.win.read_raw(hwnd)))
+        if messages is None:
+            raise KakaoError("export_incomplete", "KakaoTalk's saved chat does not end with what the window shows")
+        return messages
 
     def _gates(self, alias, room, key):
         """Every check a send passes before anything is typed. Shared by text and file sends.

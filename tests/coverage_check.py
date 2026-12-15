@@ -226,6 +226,42 @@ def test_history_export_keeps_full_text_but_ends_like_the_window():
         assert c.b.read("a")["new_count"] == 1 and texts(c) == [old_full, new_cut, "새 글"]
 
 
+def test_history_export_merged_into_a_longer_log_adds_no_message_twice():
+    full = "가" * 600
+    with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+        c.win.lines = [*lines(6), f"[상대] [오후 1:30] {full[:497]}..."]
+        c.b.read("a")
+        before = texts(c)
+        c.win.export_lines = [DAY, f"[상대] [오후 1:30] {full}", "[상대] [오후 1:31] 새 글"]  # older ones cleared on the PC
+        c.win.lines = [DAY, "[상대] [오후 1:31] 새 글"]
+        out = c.b.history("a")
+        assert out["source"] == "export" and out["coverage"]["merged_with_log"]
+        assert texts(c) == before + ["새 글"]
+
+
+def test_history_sweeps_saved_chats_a_killed_run_left():
+    for switch in (True, False):
+        with room({"a": ROOM}, win=ExportWin(), history_export=switch) as c:
+            folder = c.tmp / "saved-chats"
+            folder.mkdir()
+            mine, theirs = folder / f"agent-kakao-export-{'0a' * 16}.txt", folder / "agent-kakao-export-내것.txt"
+            mine.write_text("대화", "utf-8")
+            theirs.write_text("남의 파일", "utf-8")
+            c.win.lines = lines(2)
+            assert "export_leftover" not in c.b.history("a")
+            assert list(folder.iterdir()) == [theirs]
+
+
+def test_history_tells_of_a_saved_chat_it_could_not_delete():
+    for failure in (None, "export_timeout"):
+        with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+            stuck = c.tmp / "saved-chats" / f"agent-kakao-export-{'0a' * 16}.txt"
+            stuck.mkdir(parents=True)  # unlink fails on a folder, as it does on a file KakaoTalk still holds
+            c.win.lines, c.win.export_error = lines(2), failure
+            out = c.b.history("a")
+            assert out["export_leftover"] == [str(stuck)] and out["messages"] == 2
+
+
 def test_history_export_that_stops_short_falls_back():
     with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
         c.win.lines = lines(6)
@@ -253,12 +289,12 @@ def test_history_export_of_an_empty_room():
         assert out["source"] == "export" and out["messages"] == 0 and out["first"] is None
 
 
-def test_doctor_shows_history_export_and_save_dialog_is_retryable():
+def test_doctor_shows_history_export():
     with room({}) as c:
         detail = lambda: next(x for x in cli.doctor(c.b)["checks"] if x["check"] == "config")["detail"]  # noqa: E731
         assert "history_export=False" in detail()
         c.config(history_export=True)
-        assert "history_export=True" in detail() and cli.RETRY["save_dialog_not_found"] == "safe"
+        assert "history_export=True" in detail()
 
 
 def test_recent_coverage_per_room():

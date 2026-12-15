@@ -6,7 +6,7 @@ import fakes  # noqa: F401 - isolates HOME before agent_kakao is imported
 from fakes import run_all
 
 from agent_kakao import logs
-from agent_kakao.messages import (clock_fits, export_tail, export_title, new_since, overview, parse, same_message,
+from agent_kakao.messages import (as_logged, clock_fits, export_tail, export_title, new_since, overview, parse, same_message,
                                   same_text, search_messages, truncated, when)
 
 
@@ -325,9 +325,19 @@ def test_export_tail_lines_up_a_window_copy_without_its_date_line():
     assert export_tail(ms, [{**ms[2], "date": "", "sender": "다른"}]) is None
 
 
-def test_export_tail_of_an_empty_window_keeps_the_export():
-    ms = [_at("오후 1:00", "글")]
-    assert export_tail(ms, []) == ms and export_tail([], []) == []
+def test_export_tail_of_an_empty_window_is_unchecked():
+    assert export_tail([_at("오후 1:00", "글")], []) is None and export_tail([], []) == []
+
+
+def test_as_logged_lines_up_a_cut_text_with_its_full_text():
+    full = "가" * 600
+    cut = full[:497] + "..."
+    saved = [_at("오후 3:01", "a"), _at("오후 3:02", "b"), _at("오후 3:03", cut)]
+    current = [*saved[:2], _at("오후 3:03", full), _at("오후 3:04", "d")]
+    assert new_since(saved, as_logged(saved, current)) == current[3:]
+    assert as_logged([_at("오후 3:03", full)], [_at("오후 3:03", cut)])[0]["text"] == full, "either side can be cut"
+    for other in (_at("오후 3:04", full), _at("오후 3:03", full, sender="다른"), _at("오후 3:03", "나" * 600)):
+        assert as_logged(saved, [other]) == [other]
 
 
 run_all(globals(), "parse")

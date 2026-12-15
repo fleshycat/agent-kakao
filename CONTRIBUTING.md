@@ -71,7 +71,7 @@ fix(read): a long reply can still be expanded with full (#123)
 - Keep each pull request to one topic, with tests for new logic.
 - Respect the module boundaries in [README.en.md#development](README.en.md#development); `tests/modules_check.py` enforces them.
 - Update both `README.md` (Korean, the default) and `README.en.md` when behaviour changes.
-- New safety switches default to the safe side. New commands that widen access, run programs or click through dialogs stay CLI only, not MCP.
+- New safety switches default to the safe side. New commands that widen access, run programs or click through dialogs stay CLI only, not MCP. An existing read command may use a dialog internally when only a config switch, off by default, turns it on (`history_export`).
 - Do not bump the version; releases are cut by the maintainer ([docs/PUBLISHING.md](docs/PUBLISHING.md)).
 
 ## The website

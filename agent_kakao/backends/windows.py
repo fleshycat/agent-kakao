@@ -24,7 +24,7 @@ HISTORY_MAX_ROUNDS, HISTORY_STABLE_ROUNDS = 400, 4
 # KakaoTalk's own save of a chat (Ctrl+S, export_all). Seen on 26.10.0.5364: the dialog opened in 0.5 to 4 s, the
 # file was whole 0.4 s after Save, and a 300x227 progress window stays until closed.
 SAVE_NAME_ID, SAVE_TRIES, SAVE_WAIT_S, FOCUS_TRIES = 1001, 3, 6, 5
-EXPORT_TIMEOUT_S, EXPORT_STABLE_S, EXPORT_PREFIX = 120, 1.0, "agent-kakao-export-"
+EXPORT_TIMEOUT_S, EXPORT_STABLE_S, EXPORT_NO_FILE_S, EXPORT_PREFIX = 120, 1.0, 10, "agent-kakao-export-"
 PROGRESS_SIZE = ((250, 360), (180, 280))  # (width, height) ranges of the progress window
 APPROVE_TIMEOUT_MS = 120_000
 
@@ -824,8 +824,10 @@ class Win32:
                     progress = next((h for h in self._process_windows(hwnd, CHAT_CLASS)
                                      if h not in others and is_progress(h)), None)
                 now = size()
-                if now != last:
+                if now != last or (now < 0 and alive(dialog)):  # no file yet: count from when the dialog closed
                     last, since = now, time.time()
+                elif now < 0 and time.time() - since >= EXPORT_NO_FILE_S:
+                    raise KakaoError("export_timeout", "KakaoTalk closed its save dialog but wrote no file")
                 elif last > 0 and time.time() - since >= EXPORT_STABLE_S and not alive(dialog):
                     break
                 if time.time() > deadline:

@@ -16,7 +16,6 @@ RETRY = {
     "clipboard_busy": "safe", "empty_transcript": "safe", "focus_failed": "safe", "control_not_found": "safe",
     "paste_mismatch": "safe", "search_unavailable": "safe", "chat_tab_unavailable": "safe",
     "member_list_not_observed": "safe", "folder_reload_not_observed": "safe", "snapshot_changed": "safe",
-    "save_dialog_not_found": "safe",
     "rate_limited": "wait", "awaiting_reply": "wait", "busy": "wait", "screen_locked": "wait",
 }
 # Commands that never touch the KakaoTalk UI, or that lock per step themselves (watch, wait, ask).

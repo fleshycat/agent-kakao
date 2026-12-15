@@ -10,8 +10,9 @@ import sys
 import tempfile
 import time
 from .errors import KakaoError
-from .messages import (URL_RE, clock_fits, export_tail, export_title, find_messages, minutes_apart, new_since,
-                       new_since_at, overview, parse, same_message, same_text, search_messages, truncated, when)
+from .messages import (URL_RE, as_logged, clock_fits, export_tail, export_title, find_messages, minutes_apart,
+                       new_since, new_since_at, overview, parse, same_message, same_text, search_messages, truncated,
+                       when)
 from . import backends
 from .backends import approve_dialog
 from .backends import ocr as ocr_mod
@@ -27,6 +28,8 @@ DATA = HOME / "data"
 EXPORT_FALLBACK = frozenset({"control_not_found", "focus_failed", "input_not_empty", "screen_locked", "save_dialog_not_found",
                              "save_dialog_unexpected", "export_timeout", "export_unreadable", "export_room_mismatch",
                              "export_incomplete"})
+# The names the backend's export_all gives its files. Only these are ever swept from saved-chats.
+EXPORT_FILES = "agent-kakao-export-" + "[0-9a-f]" * 32 + ".txt"
 
 
 # Risk variables. Each can be set in a room, then in config "defaults", then here.
@@ -700,6 +703,7 @@ class Bridge:
         was_open = room["title"] in self.win.chat_windows()
         hwnd = self.hwnd(room)
         current, source, export_error = None, "scroll", None
+        self._sweep_exports()  # what a run that was killed, or a file KakaoTalk still held, left behind
         if self.config().get("history_export") and hasattr(self.win, "export_all"):
             try:
                 current, source = self._exported(room, hwnd), "export"
@@ -719,7 +723,8 @@ class Bridge:
         if merged:
             # The load stopped short or local history was cleared; keep the log and add only what is new.
             saved_from = self._saved_from(alias, saved) or [None] * len(saved)
-            fresh = new_since(saved, current, saved_from, clocks)
+            fresh = new_since(saved, as_logged(saved, current) if source == "export" else current, saved_from, clocks)
+            fresh = current[len(current) - len(fresh):]  # always the end of current, here with its own texts
             current, froms = saved + fresh, saved_from + froms[len(froms) - len(fresh):]
         stored = self._write_log(alias, current, froms, self.var(room, "keep_messages"))
         if not was_open:
@@ -733,7 +738,21 @@ class Bridge:
                                     merged_with_log=merged, older_hidden=meta["older_hidden"])}
         if export_error:
             out["export_error"] = export_error
+        left = self._sweep_exports()
+        if left:
+            out["export_leftover"] = left
         return out
+
+    def _sweep_exports(self):
+        """Delete the saved chats history_export made, and return the paths of those that could not be deleted: each is
+        a whole chat in plain text. History holds the UI lock, so none of them is another run's."""
+        left = []
+        for f in (self.data.parent / "saved-chats").glob(EXPORT_FILES):
+            try:
+                f.unlink(missing_ok=True)
+            except OSError:
+                left.append(str(f))
+        return left
 
     def _exported(self, room, hwnd):
         """The room's messages from KakaoTalk's own save (history_export), their newest swapped for the window's copies

@@ -112,12 +112,29 @@ def export_tail(exported, window, slack=EXPORT_TAIL_SLACK):
         return ((saved["time"], saved["sender"]) == (shown["time"], shown["sender"])
                 and (not shown["date"] or saved["date"] == shown["date"]) and same_text(shown["text"], saved["text"]))
 
-    if not window:
-        return list(exported)
+    if not window:  # nothing to check the save against: only an empty room is sure
+        return None if exported else []
     for k in range(min(len(window), len(exported)), max(len(window) - slack, 1) - 1, -1):
         if all(same(e, w) for e, w in zip(exported[-k:], window[:k])):
             return exported[:-k] + list(window)
     return None
+
+
+def as_logged(saved, current):
+    """current with each text as the log (saved) has that message: one side can hold the copy KakaoTalk cut at about
+    500 characters and the other the whole text. For lining up with new_since only; log current's own texts."""
+    def key(m):
+        return m["date"], m["time"], m["sender"]
+    logged = {}
+    for m in saved:
+        logged.setdefault(key(m), []).append(m["text"])
+
+    def text(m):
+        texts = logged.get(key(m), ())
+        if m["text"] in texts:
+            return m["text"]
+        return next((t for t in texts if same_text(t, m["text"]) or same_text(m["text"], t)), m["text"])
+    return [{**m, "text": text(m)} for m in current]
 
 
 ISO_DAY_RE = re.compile(r"(\d{4})[-./](\d{1,2})[-./](\d{1,2})")

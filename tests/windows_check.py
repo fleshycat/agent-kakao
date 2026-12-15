@@ -2,6 +2,7 @@
 No real window, clipboard, mouse or KakaoTalk is touched."""
 import ctypes
 import datetime
+import fnmatch
 import os
 import pathlib
 import tempfile
@@ -10,6 +11,7 @@ import types
 from fakes import code, run_all
 from winfakes import DLL, VK_RETURN, Room, fake_ctypes, make
 from agent_kakao.backends import windows
+from agent_kakao.bridge import EXPORT_FILES
 from agent_kakao.messages import export_title
 
 
@@ -1127,9 +1129,27 @@ def test_export_all_ignores_a_save_dialog_of_another_room():
 
 def test_export_all_that_never_finishes_times_out_and_cleans_up():
     win, world, hwnd, folder = saving()
+    world.save_click, save = lambda d: (save(d), pathlib.Path(world.log[-1][1]).write_bytes(b"")), world.save_click
     world.export_stalls = True
+    start = windows.time.time()
     assert code(lambda: win.export_all(hwnd, folder)) == "export_timeout"
+    assert windows.time.time() - start > windows.EXPORT_TIMEOUT_S
     assert list(folder.iterdir()) == [] and not any(w.alive for w in progress_windows(world, hwnd))
+
+
+def test_export_all_that_writes_no_file_gives_up_soon():
+    win, world, hwnd, folder = saving()
+    world.export_stalls = True
+    start = windows.time.time()
+    assert code(lambda: win.export_all(hwnd, folder)) == "export_timeout"
+    assert windows.time.time() - start < 30 and not any(w.alive for w in progress_windows(world, hwnd))
+
+
+def test_export_all_names_its_file_as_the_sweep_expects():
+    win, world, hwnd, folder = saving()
+    win.export_all(hwnd, folder)
+    saved = next(x[1] for x in world.log if x[0] == "saved")
+    assert fnmatch.fnmatchcase(pathlib.Path(saved).name, EXPORT_FILES)
 
 
 def test_export_all_of_a_file_that_is_not_utf8():

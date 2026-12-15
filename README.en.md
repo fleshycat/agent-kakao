@@ -8,6 +8,8 @@
 
 **Homepage: https://seunggabi.github.io/agent-kakao/en/** (install, safety model, MCP setup, comparison)
 
+![Terminal demo: agent-kakao reads an allowlisted room, quote-replies, adds a reaction, and refuses a room that was never added](https://raw.githubusercontent.com/seunggabi/agent-kakao/main/site/assets/demo.gif)
+
 KakaoTalk for AI agents: read, send and organize KakaoTalk chats through the **KakaoTalk desktop app on Windows or macOS**, as a CLI and an MCP server.
 
 > **Unofficial.** Not made or endorsed by Kakao Corp. Automating KakaoTalk can break its terms, and Kakao can restrict your account. Use it on your own account, at a human pace, at your own risk. Read [Responsible use](#responsible-use) first.
@@ -744,8 +746,11 @@ Several open-source projects connect KakaoTalk to agents, and each made differen
 | Reads through | app UI | app UI (AX, Win32 and OCR) | app UI (AX) | decrypted local database |
 | OS | Windows, macOS | macOS, Windows | macOS | macOS |
 | Ships as | Python stdlib | Rust single binary | Swift, Homebrew | Swift, Homebrew |
+| MCP server | yes | yes | yes | no (skill definition) |
+| Quote reply and reactions | yes (Windows, macOS) | not in README | not in README | not in README |
+| Room allowlist and send limits | yes | not in README | not in README | not in README |
 
-Based on each README as of November 30, 2026. If something is wrong, please open an issue.
+Based on each README as of December 16, 2026. If something is wrong, please open an issue.
 
 ## Development
 

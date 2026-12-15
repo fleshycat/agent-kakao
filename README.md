@@ -916,7 +916,7 @@ macOS에서 세 명령이 예외입니다. `send-file`은 파일을 클립보드
 | `message_not_found` | `reply`·`react`: 불러온 메시지 중 `--to-text`(와 `--sender`·`--date`·`--time`)에 맞는 것이 없음 | `read`로 보이는 글인지 확인하고 모자라면 `history`로 더 불러옴. 여럿이 맞으면 오류가 아니라 `ambiguous`와 `candidates`로 돌아옴 |
 | `reply_unavailable` | 그 메시지의 메뉴에 `답장`이 없음(예: 오픈채팅은 `댓글`만 줌). 보낸 것 없음 | 카톡에서 직접 |
 | `reply_unverified` | 답장 띠에 대상 메시지가 보이지 않음. 보낸 것 없음 | 카톡 창을 확인하고 다시 |
-| `react_unavailable` | 메뉴에 `리액션`이 없거나(나와의 채팅에는 없음) 선택 창을 제때 확인하지 못했거나 해당 종류가 없음 | 오류 메시지에서 원인을 확인 |
+| `react_unavailable` | 메뉴에 누를 수 있는 `리액션`이 없거나(나와의 채팅에는 없음), 선택 창을 제때 확인하지 못했거나, 선택 창에 그 종류가 없음 | 오류 메시지에서 원인을 확인 |
 | `react_not_found` | `--remove`: 그 메시지에 내 공감이 없음 | 이미 뺐는지 카톡에서 확인 |
 | `react_remove_unavailable` | `--remove`: 다른 사람이나 여러 종류의 공감이 달려 있어 내 칩을 가려낼 수 없음 | 카톡에서 직접 뺌 |
 | `reply_unsupported`, `react_unsupported` | 이 백엔드는 `reply`·`react`를 못 함. 바꾼 것 없음 | 카톡에서 직접 |

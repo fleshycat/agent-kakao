@@ -2048,6 +2048,35 @@ assert rwin2._row_popover(rh2, late_row) is None
 del rwin2._popovers
 target_cell.kids.remove(late_pop)
 
+# After a timeout nothing was identified, but a picker that is plainly the cell's is still cancelled: here the
+# cell's children are late and another row has a popover, so the table holds two. The other row's popover and one
+# whose AXParent cannot be read stay open.
+late_cell.children = lambda: []
+late_pop = El("AXPopover", AXParent=target_cell)
+blind_pop = El("AXPopover", fail={"AXParent": -25202})
+target_cell.kids.extend([late_pop, blind_pop])
+other_cell.kids.append(other_pop)
+assert rwin2._row_popover(rh2, late_row) is None
+rwin2._cancel_row_popover(rh2, late_row)
+assert late_pop.done == ["AXCancel"] and not other_pop.done and not blind_pop.done
+target_cell.kids.remove(late_pop)
+target_cell.kids.remove(blind_pop)
+other_cell.kids.remove(other_pop)
+
+
+# Two pickers under the target cell: neither is the one, so react times out, and both are cancelled.
+def two_pickers(area, item):
+    real_item(area, item)
+    extra = El("AXPopover", AXParent=target_cell, on={"AXCancel": lambda p: target_cell.kids.remove(p)})
+    target_cell.kids.append(extra)
+
+
+rr._item = two_pickers
+picked_before = list(rr.picked)
+assert code(lambda: rwin2.react(rh2, t0, "check")) == "react_unavailable" and rr.picked == picked_before
+assert not [k for k in target_cell.kids if k.a["AXRole"] == "AXPopover"], "both pickers were cancelled"
+rr._item = real_item
+
 # A picker that changes owner between discovery and the final row check must not be pressed or cancelled.
 def moved_picker(area, item):
     real_item(area, item)

@@ -1158,13 +1158,32 @@ class MacOS:
             if not found:
                 found = list(self._popovers(self._chat(hwnd, act=False)["table"]))
             return found[0] if len(found) == 1 and found[0].attr("AXParent") == cell else None
-        except (KakaoError, AXFailure):
+        except (KakaoError, AXFailure):  # cell.children() failing lands here: None, not the table's guess
             return None
 
     def _cancel_row_popover(self, hwnd, row, expected=None):
-        """Leave another row's popover (or a replacement for ours) alone."""
-        popover = self._row_popover(hwnd, row)
-        if popover is not None and (expected is None or popover == expected):
+        """Cancel this cell's popover and leave another row's alone. With expected, only that one (a replacement for
+        ours stays). Without it, after a timeout, every popover whose AXParent is the cell, from its children and the
+        table, even when two are open or another row has one too (then _row_popover finds none)."""
+        if expected is not None:
+            if self._row_popover(hwnd, row) == expected:
+                _quiet(expected.perform, "AXCancel")
+            return
+        # A popover whose AXParent cannot be read, or one that shows up after this, stays open.
+        cell, found = row.get("cell"), []
+        if cell is None:
+            return
+        for look in (lambda: cell.children(), lambda: self._popovers(self._chat(hwnd, act=False)["table"])):
+            try:
+                for k in look():
+                    try:
+                        if _str(k, "AXRole") == "AXPopover" and _get(k, "AXParent") == cell and k not in found:
+                            found.append(k)
+                    except AXFailure:
+                        pass
+            except (KakaoError, AXFailure):
+                pass
+        for popover in found:
             _quiet(popover.perform, "AXCancel")
 
     @staticmethod

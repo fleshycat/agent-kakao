@@ -164,6 +164,11 @@ Only for a planned live test, restore the initial arrangement and run the two co
 change the chat. Confirm one message, one reply quoting the tester's line and one check on that same line.
 If any result is uncertain, stop and check the chat manually. Do not repeat the action.
 
+On Windows, open the chat in its own window (not minimized), then bring another app to the front. Run the same
+commands and watch that the app stays in front, the mouse cursor does not move and the clipboard keeps its content.
+The message menu of `reply` and `react` flashes where the cursor is, several times during the scan; do not click while it runs. A minimized chat window must
+stop with `background_unavailable`, and a closed one with `room_not_open`, without opening anything.
+
 ## On Windows
 
 The same suite runs on a Windows PC with KakaoTalk for Windows (Korean or English UI). Install the code under test and

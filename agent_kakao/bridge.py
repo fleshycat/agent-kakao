@@ -402,7 +402,7 @@ class Bridge:
             if self.var(room, "approve"):
                 raise KakaoError("background_unavailable", "this room requires an approval dialog")
             if not hasattr(self.win, "background_chat"):
-                raise KakaoError("background_unsupported", "background mode is available on macOS only")
+                raise KakaoError("background_unsupported", "this platform has no background mode")
             pinned = True
             with self.win.background_chat(room["title"], guard=self.config) as hwnd:
                 self._background = cfg, hwnd

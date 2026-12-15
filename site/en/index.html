@@ -246,13 +246,14 @@ run `agent-kakao skills get kakao` and follow it.</pre>
             <tr><th scope="row">OS</th><td class="us">Windows 10 · 11, macOS</td><td>macOS, Windows</td><td>macOS 13+</td><td>macOS</td></tr>
             <tr><th scope="row">Built with · ships as</th><td class="us">Python stdlib · pip, pipx, uvx, Homebrew</td><td>Rust single binary · install script, cargo</td><td>Swift binary · Homebrew</td><td>Swift · Homebrew</td></tr>
             <tr><th scope="row">Agent hookup</th><td class="us">CLI, MCP, skill</td><td>CLI, MCP, skill</td><td>CLI, MCP, skill</td><td>CLI (JSON), MCP skill definition, webhooks</td></tr>
+            <tr><th scope="row">Quote reply and reactions</th><td class="us">Yes (Windows, macOS)</td><td>Not in README</td><td>Not in README</td><td>Not in README</td></tr>
             <tr><th scope="row">macOS permissions</th><td class="us">Accessibility (Screen Recording for <code>screenshot</code> and <code>photo</code>)</td><td>Accessibility (Screen Recording for photos)</td><td>Accessibility</td><td>Full Disk Access, Accessibility</td></tr>
             <tr><th scope="row">Send safeguards in the docs</th><td class="us">Allowlist, read-only rooms and a send off switch, rate and interval limits, duplicate refusal, circuit breaker, <code>--op-id</code>, <code>--dry-run</code>, approval dialog</td><td><code>operation_id</code> for idempotency; on <code>outcome_unknown</code>, look up <code>send_result</code> instead of resending; stops on same-name rooms or leftover drafts; on Windows checks login, lock, modal dialogs and live user input</td><td><code>--dry-run</code>; the skill previews before sending</td><td><code>--dry-run</code>; test with the self-chat (<code>--me</code>)</td></tr>
             <tr><th scope="row">Strong at</th><td class="us">Allowlist first and low send limits by default; an agent on MCP can only narrow its scope (adding rooms, <code>reset</code> and turning safe mode off are for people)</td><td>Single binary with no runtime, OCR for photos</td><td>Native Swift CLI, image sending, self-healing AX paths</td><td>Fast search over long history and SQL queries, thanks to the database</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="fine">Based on each repository's README as of November 30, 2026. Other projects keep changing, so check the source. If something here is wrong, please <a href="https://github.com/seunggabi/agent-kakao/issues">open an issue</a> and it will be fixed.</p>
+      <p class="fine">Based on each repository's README as of December 16, 2026. Other projects keep changing, so check the source. If something here is wrong, please <a href="https://github.com/seunggabi/agent-kakao/issues">open an issue</a> and it will be fixed.</p>
     </div>
   </section>
 

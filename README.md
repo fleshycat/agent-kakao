@@ -8,6 +8,8 @@
 
 **홈페이지: https://seunggabi.github.io/agent-kakao/** (설치, 안전장치, MCP 설정, 비슷한 도구 비교)
 
+![agent-kakao가 허용한 방을 읽고, 답장하고, 공감을 달고, 추가하지 않은 방은 거절하는 터미널 데모](https://raw.githubusercontent.com/seunggabi/agent-kakao/main/site/assets/demo.gif)
+
 AI 에이전트가 윈도우 PC나 맥(macOS)의 카카오톡으로 허용한 방을 읽고, 보내고, 정리하게 하는 CLI·MCP 서버입니다. Claude Code, Codex, Cursor 같은 에이전트나 셸에서 씁니다. 이 문서는 1.7.0 기준입니다.
 
 > **비공식 도구입니다.** 카카오가 만들거나 보증한 도구가 아닙니다. 카카오톡 자동화는 약관 위반으로 보여 계정이 제한될 수 있습니다. 본인 계정에서, 사람 속도로, 본인 책임하에 씁니다. 먼저 [책임 있는 사용](#책임-있는-사용)을 읽어 주세요.
@@ -398,7 +400,7 @@ agent-kakao send me "회의 6시로 변경"
 agent-kakao send family "저녁 7시 괜찮아요" --dry-run
 ```
 
-**macOS에서 카톡을 맨 앞으로 가져오지 않으려면** CLI에서 `send`, `reply`, `react --type`에 `--background-only`를 붙입니다(`react --remove` 제외). 허용 목록에 미리 등록하고 전송을 켠 방에서만 쓸 수 있습니다.
+**카톡을 맨 앞으로 가져오지 않으려면**(macOS, 윈도우) CLI에서 `send`, `reply`, `react --type`에 `--background-only`를 붙입니다(`react --remove` 제외). 허용 목록에 미리 등록하고 전송을 켠 방에서만 쓸 수 있습니다.
 
 ```bash
 agent-kakao send club "토요일에 만나요" --background-only
@@ -406,9 +408,11 @@ agent-kakao reply club "네, 좋아요" --to-text "세 시 어때요?" --backgro
 agent-kakao react club --to-text "장소는 도서관이에요" --type check --background-only
 ```
 
-모든 Space의 창 제목(Core Graphics)을 카톡의 한국어 **창** 메뉴와 대조하므로 실행 앱에 화면 기록 권한이 필요합니다. 다른 Space에 열린 방은 카톡 안에서 잠시 선택하고, 사용자 개입이 없으면 이전 창으로 선택을 되돌립니다.
+macOS에서는 모든 Space의 창 제목(Core Graphics)을 카톡의 한국어 **창** 메뉴와 대조하므로 실행 앱에 화면 기록 권한이 필요합니다. 다른 Space에 열린 방은 카톡 안에서 잠시 선택하고, 사용자 개입이 없으면 이전 창으로 선택을 되돌립니다.
 
-화면이 잠겼거나 카톡이 이미 맨 앞이거나 승인 대화상자가 필요하면 멈춥니다. 방이 닫혀 있거나 대상이 모호해도 멈춥니다. `--dry-run`을 함께 써도 닫힌 방을 열지 않으며, 대기열에 넣거나 카톡을 맨 앞으로 가져와 재시도하지 않습니다. 오류가 나거나 결과가 `unknown`이면 다시 보내지 말고 카톡에서 확인하세요.
+윈도우에서는 이미 열려 있고 최소화되지 않은 채팅창에서만 동작합니다. 보낼 글은 클립보드를 거치지 않고 입력창에 바로 넣고, Enter와 클릭은 카톡 창에 메시지로 보내므로 맨 앞 창, 키보드, 마우스 커서가 그대로입니다. 채팅창이 다른 창에 가려져 있어도 됩니다. 다만 `reply`와 `react`가 메시지를 찾는 동안 메시지 메뉴(삭제·수정 항목 포함)가 실제 마우스 커서 자리에 몇 번 잠깐 뜹니다. 그동안 마우스를 누르면 그 항목이 눌릴 수 있으니 클릭하지 마세요. 작업 중에 카톡이 맨 앞으로 오면 원래 창에 돌려주고, 돌려주지 못하면 결과에 `background_restore_failed: true`가 붙습니다.
+
+화면이 잠겼거나, macOS에서 카톡이 이미 맨 앞이거나, 윈도우에서 그 채팅창이 맨 앞이거나 최소화돼 있거나, 승인 대화상자가 필요하면 멈춥니다. 방이 닫혀 있거나 대상이 모호해도 멈춥니다. `--dry-run`을 함께 써도 닫힌 방을 열지 않으며, 대기열에 넣거나 카톡을 맨 앞으로 가져와 재시도하지 않습니다. 오류가 나거나 결과가 `unknown`이면 다시 보내지 말고 카톡에서 확인하세요.
 
 `--op-id`에 작업 ID를 주면 같은 ID로는 두 번 보내지 않습니다. 결과는 `send-result`로 다시 확인합니다. 잠금 중이라 대기열에 들어간 전송은 `flush`나 `run`이 보낸 뒤 실제 결과로 바뀌고, `cancel`로 취소하면 `sent: false, cancelled: true`가 됩니다.
 
@@ -1031,8 +1035,11 @@ agent-kakao는 PC 앞의 사람이 할 수 있는 일만 합니다. 공식 앱�
 | 읽는 방법 | 앱 UI | 앱 UI (AX, Win32·OCR) | 앱 UI (AX) | 로컬 DB 복호화 |
 | OS | Windows, macOS | macOS, Windows | macOS | macOS |
 | 배포 | Python 표준 라이브러리 | Rust 단일 바이너리 | Swift, Homebrew | Swift, Homebrew |
+| MCP 서버 | 있음 | 있음 | 있음 | 없음 (스킬 정의) |
+| 답장·공감 | 있음 (Windows, macOS) | README에 없음 | README에 없음 | README에 없음 |
+| 방 허용 목록·전송 한도 | 있음 | README에 없음 | README에 없음 | README에 없음 |
 
-2026년 11월 30일 각 README 기준입니다. 틀린 내용은 이슈로 알려 주세요.
+2026년 12월 16일 각 README 기준입니다. 틀린 내용은 이슈로 알려 주세요.
 
 ## 개발
 

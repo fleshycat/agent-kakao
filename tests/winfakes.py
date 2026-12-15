@@ -257,6 +257,11 @@ class World:
     def CloseDesktop(self, h):
         return True
 
+    def ScreenToClient(self, h, ref):
+        point = ref._obj
+        point.x, point.y = point.x - self.wins[h].rect[0], point.y - self.wins[h].rect[1]
+        return True
+
     def GetWindow(self, h, cmd):
         owner = self.wins[h].owner
         return owner.h if cmd == 4 and owner else None
@@ -335,10 +340,16 @@ class World:
 
     def message(self, h, msg, wp, lp):
         wnd = self.wins[h]
-        if msg == 0x000C:  # WM_SETTEXT
-            wnd.text = ctypes.wstring_at(lp)
+        if msg in (0x0200, 0x0201, 0x0202, 0x0204, 0x0205):  # a posted mouse message: logged only
+            self.log.append(("mouse", h, msg, lp & 0xFFFF, lp >> 16))
+            return 0
+        if msg == 0x000C:  # WM_SETTEXT: KakaoTalk does not take it as typing, so a posted Enter does not send it
+            wnd.text, wnd.typed = ctypes.wstring_at(lp), False
             return True
-        if msg == 0x00C2:  # EM_REPLACESEL with everything selected: the dialog hears of it, unlike WM_SETTEXT
+        if msg == 0x00C2 and wnd.cls == EDIT_CLASS:  # EM_REPLACESEL into an empty input box: taken as typing
+            wnd.text, wnd.typed = wnd.text + ctypes.wstring_at(lp), True
+            return 0
+        if msg == 0x00C2:  # into a dialog's box with everything selected: the dialog hears of it, unlike WM_SETTEXT
             wnd.text = wnd.heard = ctypes.wstring_at(lp)
             return 0
         if msg == 0x000E:  # WM_GETTEXTLENGTH
@@ -377,7 +388,15 @@ class World:
 
     def posted_key(self, wnd, key):
         ctrl = bool(self.kb[VK_CONTROL] & 0x80)
-        if key == VK_END:
+        self.log.append(("posted", wnd.h, key))
+        if key == VK_RETURN and wnd.cls == EDIT_CLASS and getattr(wnd, "typed", False) and wnd.text:
+            text = wnd.text.replace("\r\n", "\n").replace("\r", "\n")
+            room = self.window_of(wnd.h).room
+            room.own.append(text)
+            room.lines.append(f"[나] [오후 2:02] {text}")
+            self.log.append(("sent", text))
+            wnd.text, wnd.typed = "", False
+        elif key == VK_END:
             self.log.append(("end", wnd.h))
             self.at_end = wnd is getattr(self, "list", None)
         elif ctrl and key == ord("A"):

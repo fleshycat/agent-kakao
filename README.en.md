@@ -8,6 +8,8 @@
 
 **Homepage: https://seunggabi.github.io/agent-kakao/en/** (install, safety model, MCP setup, comparison)
 
+![Terminal demo: agent-kakao reads an allowlisted room, quote-replies, adds a reaction, and refuses a room that was never added](https://raw.githubusercontent.com/seunggabi/agent-kakao/main/site/assets/demo.gif)
+
 KakaoTalk for AI agents: read, send and organize KakaoTalk chats through the **KakaoTalk desktop app on Windows or macOS**, as a CLI and an MCP server.
 
 > **Unofficial.** Not made or endorsed by Kakao Corp. Automating KakaoTalk can break its terms, and Kakao can restrict your account. Use it on your own account, at a human pace, at your own risk. Read [Responsible use](#responsible-use) first.
@@ -347,7 +349,7 @@ agent-kakao unsend me --everyone           # about 5 minutes to delete for every
 
 Only the message agent-kakao sent last can change, and only while it is still the room's last message. `ask` waits for another person, so in your own chat it only times out.
 
-**To keep KakaoTalk in the background on macOS**, add `--background-only` to `send`, `reply` or `react --type` in the CLI. It works only in rooms already on your allowlist with sending enabled. It does not support `react --remove`.
+**To keep KakaoTalk in the background** (macOS and Windows), add `--background-only` to `send`, `reply` or `react --type` in the CLI. It works only in rooms already on your allowlist with sending enabled. It does not support `react --remove`.
 
 ```bash
 agent-kakao send club "See you Saturday" --background-only
@@ -355,9 +357,11 @@ agent-kakao reply club "Sounds good" --to-text "How about three?" --background-o
 agent-kakao react club --to-text "Meet at the library" --type check --background-only
 ```
 
-The app running the CLI needs Screen Recording permission to match window titles across all Spaces (Core Graphics) against KakaoTalk's Korean **창** (Window) menu. For a room open on another Space, the command can briefly select it within KakaoTalk and restore the previous selection if you haven't intervened.
+On macOS the app running the CLI needs Screen Recording permission to match window titles across all Spaces (Core Graphics) against KakaoTalk's Korean **창** (Window) menu. For a room open on another Space, the command can briefly select it within KakaoTalk and restore the previous selection if you haven't intervened.
 
-The command stops if the screen is locked, KakaoTalk is already in front, approval is required, the room is closed or the target is ambiguous. Closed rooms stay closed even with `--dry-run`. The command never queues the action or brings KakaoTalk forward to retry. If you get an error or an `unknown` result, check KakaoTalk and do not resend.
+On Windows it works only in a chat window that is already open and not minimized. The text goes straight into the input box, not through the clipboard, and Enter and clicks are posted to KakaoTalk's windows, so the window in front, the keyboard and the mouse cursor stay as they were. The chat may be covered by other windows. While `reply` and `react` look for the message, its menu (with items such as delete and edit) still pops up a few times for a moment where the real mouse cursor is: KakaoTalk places it there. Do not click during that time, or the click may hit a menu item. If KakaoTalk takes the front during the action, the previous window gets it back; if that fails, the result carries `background_restore_failed: true`.
+
+The command stops if the screen is locked, KakaoTalk is already in front (macOS), that chat window is in front or minimized (Windows), approval is required, the room is closed or the target is ambiguous. Closed rooms stay closed even with `--dry-run`. The command never queues the action or brings KakaoTalk forward to retry. If you get an error or an `unknown` result, check KakaoTalk and do not resend.
 
 `reply` sends one message as a reply (인용 답장) quoting one loaded message, and `react` puts a reaction (공감) on it, or takes yours off with `--remove`. `--to-text` is required: the message's whole text, or a part of it that only one loaded message has (a whole-text match wins over a partial one). `--sender` (the name as `read` shows it; your own messages are `(나)`), `--date` (`2026-12-13` or `2026년 12월 13일`) and `--time` (`오후 2:01` or `14:01`) narrow it and are optional, because some messages have no date line or an inexact time. A filter never matches a message that lacks that value. Only loaded messages count: `read` shows them, and `history` loads older ones. `--type` is one of `heart` (사랑), `like` (엄지척), `check` (체크), `smile` (웃음), `wow` (놀라움), `sad` (슬픔).
 
@@ -745,8 +749,11 @@ Several open-source projects connect KakaoTalk to agents, and each made differen
 | Reads through | app UI | app UI (AX, Win32 and OCR) | app UI (AX) | decrypted local database |
 | OS | Windows, macOS | macOS, Windows | macOS | macOS |
 | Ships as | Python stdlib | Rust single binary | Swift, Homebrew | Swift, Homebrew |
+| MCP server | yes | yes | yes | no (skill definition) |
+| Quote reply and reactions | yes (Windows, macOS) | not in README | not in README | not in README |
+| Room allowlist and send limits | yes | not in README | not in README | not in README |
 
-Based on each README as of November 30, 2026. If something is wrong, please open an issue.
+Based on each README as of December 16, 2026. If something is wrong, please open an issue.
 
 ## Development
 

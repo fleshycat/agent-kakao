@@ -2138,6 +2138,103 @@ assert code(lambda: rwin2.react(rh2, t0, "check")) == "react_unavailable" and rr
 assert not [k for k in rr.cell_of(areas_[0]).kids if k.a["AXRole"] == "AXPopover"], "the picker was cancelled"
 rr._item = real_item
 
+# In an inactive window the reverse table walk can find another message's popover first (#85).
+# The picker and the who-reacted list both belong to the target cell. Leave the other popover alone.
+rapp.el.a["AXFrontmost"] = False
+other_cell = rr.cell_of(areas_[1])
+other_pop = El("AXPopover", AXParent=other_cell)
+other_cell.kids.append(other_pop)
+assert rwin2.react(rh2, t0, "check") == {"verified": True} and rr.picked == picked_before + ["체크"]
+assert not rapp.el.sets and not rr.window.done and not clicks
+target_cell = rr.cell_of(areas_[0])
+assert not [k for k in target_cell.kids if k.a["AXRole"] == "AXPopover"]
+
+# A timeout before the choice is react_unavailable. A timeout reading who reacted after the choice
+# leaves the click unverified. Neither timeout cancels the other message's popover.
+def missing_picker(area, item):
+    real_item(area, item)
+    target_cell.kids.remove(rr.picker)
+
+
+rr._item = missing_picker
+picked_before = list(rr.picked)
+try:
+    rwin2.react(rh2, t0, "check")
+    raise AssertionError("missing picker accepted")
+except KakaoError as e:
+    assert e.code == "react_unavailable" and "picker" in str(e) and "timeout" in str(e)
+assert rr.picked == picked_before and not other_pop.done
+rr._item = real_item
+rr._show_who = lambda cell: None
+assert rwin2.react(rh2, t0, "like") == {"verified": False} and rr.picked == picked_before + ["엄지척"]
+del rr._show_who
+assert not other_pop.done and not clicks
+other_cell.kids.remove(other_pop)
+
+# The cell's children can also be late: a fresh handle in the table sees the popover first.
+late_cell = Same(target_cell)
+late_cell.children = lambda: []
+late_row = {"cell": late_cell}
+late_pop = El("AXPopover", AXParent=target_cell)
+target_cell.kids.append(late_pop)
+assert rwin2._row_popover(rh2, late_row) == late_pop
+target_cell.kids.append(El("AXPopover", AXParent=target_cell))
+assert rwin2._row_popover(rh2, late_row) is None
+target_cell.kids.pop()
+
+# A direct mismatch, multiple candidates or an AX error must never fall back to the valid table result.
+rwin2._popovers = forbidden
+for direct in ([other_pop], [late_pop, late_pop], [El("AXPopover", fail={"AXParent": -25200})],
+               [El("AXPopover", fail={"AXRole": -25202})]):
+    late_cell.children = lambda: direct
+    assert rwin2._row_popover(rh2, late_row) is None
+late_cell.children = lambda: (_ for _ in ()).throw(AXFailure(-25200, "AXChildren"))
+assert rwin2._row_popover(rh2, late_row) is None
+del rwin2._popovers
+target_cell.kids.remove(late_pop)
+
+# After a timeout nothing was identified, but a picker that is plainly the cell's is still cancelled: here the
+# cell's children are late and another row has a popover, so the table holds two. The other row's popover and one
+# whose AXParent cannot be read stay open.
+late_cell.children = lambda: []
+late_pop = El("AXPopover", AXParent=target_cell)
+blind_pop = El("AXPopover", fail={"AXParent": -25202})
+target_cell.kids.extend([late_pop, blind_pop])
+other_cell.kids.append(other_pop)
+assert rwin2._row_popover(rh2, late_row) is None
+rwin2._cancel_row_popover(rh2, late_row)
+assert late_pop.done == ["AXCancel"] and not other_pop.done and not blind_pop.done
+target_cell.kids.remove(late_pop)
+target_cell.kids.remove(blind_pop)
+other_cell.kids.remove(other_pop)
+
+
+# Two pickers under the target cell: neither is the one, so react times out, and both are cancelled.
+def two_pickers(area, item):
+    real_item(area, item)
+    extra = El("AXPopover", AXParent=target_cell, on={"AXCancel": lambda p: target_cell.kids.remove(p)})
+    target_cell.kids.append(extra)
+
+
+rr._item = two_pickers
+picked_before = list(rr.picked)
+assert code(lambda: rwin2.react(rh2, t0, "check")) == "react_unavailable" and rr.picked == picked_before
+assert not [k for k in target_cell.kids if k.a["AXRole"] == "AXPopover"], "both pickers were cancelled"
+rr._item = real_item
+
+# A picker that changes owner between discovery and the final row check must not be pressed or cancelled.
+def moved_picker(area, item):
+    real_item(area, item)
+    rr.picker.a["before"] = lambda: rr.picker.a.update(AXParent=other_cell)
+
+
+rr._item = moved_picker
+picked_before = list(rr.picked)
+assert code(lambda: rwin2.react(rh2, t0, "check")) == "bubble_mismatch"
+assert rr.picked == picked_before and not rr.picker.done
+target_cell.kids.remove(rr.picker)
+rr._item = real_item
+
 # react remove: one kind, one person, you: one real click on the cell, left of the add button; gone afterwards.
 cell0 = rr.cell_of(areas_[0])
 

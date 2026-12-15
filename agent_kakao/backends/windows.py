@@ -824,7 +824,8 @@ class Win32:
                     progress = next((h for h in self._process_windows(hwnd, CHAT_CLASS)
                                      if h not in others and is_progress(h)), None)
                 now = size()
-                if now != last or (now < 0 and alive(dialog)):  # no file yet: count from when the dialog closed
+                # No file yet, but a dialog or the progress window is up: a long chat may still be on its way.
+                if now != last or (now < 0 and (alive(dialog) or alive(progress))):
                     last, since = now, time.time()
                 elif now < 0 and time.time() - since >= EXPORT_NO_FILE_S:
                     raise KakaoError("export_timeout", "KakaoTalk closed its save dialog but wrote no file")

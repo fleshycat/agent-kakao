@@ -22,7 +22,7 @@ agent-kakao read family -n 20
 
 ```json
 {
-  "version": "1.5.0",
+  "version": "1.6.0",
   "ok": true,
   "command": "read",
   "data": {
@@ -98,7 +98,7 @@ Move it to a folder on `PATH`. It is not code-signed, so SmartScreen may warn on
 The one-line PowerShell installer also works. With Python 3.11 or later it installs with pipx or pip, fixes `PATH` and runs `doctor`. Without Python it offers to download `agent-kakao.exe` instead and installs it to `%LOCALAPPDATA%\Programs\agent-kakao` only if its SHA-256 matches the one on the release. Set `$env:AGENT_KAKAO_EXE = "1"` first to take the exe even when Python is there, or without being asked; where it cannot ask, it downloads nothing, and an empty answer counts as no. Running it again over an exe install updates the exe. To go back from the exe to a pip install, install Python 3.11 or later, delete `%LOCALAPPDATA%\Programs\agent-kakao` and run it again.
 
 ```powershell
-irm https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.5.0/install.ps1 | iex
+irm https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.6.0/install.ps1 | iex
 ```
 
 Every release is also on [PyPI](https://pypi.org/project/agent-kakao/):
@@ -111,9 +111,9 @@ uvx agent-kakao mcp   # run the MCP server without installing
 Or install a GitHub release with pip or pipx by hand. These install a release tag, never main:
 
 ```bash
-pip install "agent-kakao @ https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.5.0.tar.gz"
-pipx install https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.5.0.tar.gz   # or with pipx
-uvx --from https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.5.0.tar.gz agent-kakao mcp   # run the MCP server without installing
+pip install "agent-kakao @ https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.6.0.tar.gz"
+pipx install https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.6.0.tar.gz   # or with pipx
+uvx --from https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.6.0.tar.gz agent-kakao mcp   # run the MCP server without installing
 ```
 
 Then:
@@ -140,7 +140,7 @@ brew upgrade agent-kakao   # upgrade later (instead of self-update)
 Or download [install.sh](install.sh), read it, then run it. It installs with Homebrew when present, otherwise with pipx, otherwise with `pip install --user`, and runs `doctor`. Or install by hand with the `pip` or `pipx` commands above.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.5.0/install.sh
+curl -fsSLO https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.6.0/install.sh
 sh install.sh
 ```
 

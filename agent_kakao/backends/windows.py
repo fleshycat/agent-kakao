@@ -4,6 +4,7 @@ import os
 import pathlib
 import re
 import time
+from contextlib import contextmanager
 from ctypes import wintypes as w
 from ..errors import KakaoError
 from ..messages import PROMO_WORDS, overview, parse, same_text, when
@@ -67,6 +68,8 @@ class Win32:
         k.GlobalLock.argtypes = [w.HGLOBAL]
         k.GlobalLock.restype = w.LPVOID
         k.GlobalUnlock.argtypes = [w.HGLOBAL]
+        self._bg = None  # set by background_chat: {"hwnd", "title", "guard", "screen"}
+        self.background_restore_failed = False
 
     def _text(self, fn, hwnd, size=512):
         buf = ctypes.create_unicode_buffer(size)
@@ -291,7 +294,10 @@ class Win32:
         return edit
 
     def _focus(self, hwnd, edit):
-        """Give the input real focus. GetFocus only answers while attached to the window's thread."""
+        """Give the input real focus. GetFocus only answers while attached to the window's thread. In background
+        mode nothing takes focus: every key and click is posted to its control instead."""
+        if self._bg is not None:
+            return True
         foreground = self.u.GetForegroundWindow()
         me = self.k.GetCurrentThreadId()
         threads = {self.u.GetWindowThreadProcessId(h, None) for h in (hwnd, foreground) if h} - {me}
@@ -432,6 +438,8 @@ class Win32:
         # WM_SETTEXT fills the box but KakaoTalk ignores Enter for it, and a posted Enter only adds a newline.
         # So this pastes with real keys, which takes focus for about half a second.
         edit = self.check_input(hwnd)
+        if self._bg is not None:
+            return self._type_and_enter(hwnd, edit, text)
         self._guard_clipboard()
         previous_clip, previous_window = self._get_clip(), self.u.GetForegroundWindow()
         entered = False
@@ -461,6 +469,88 @@ class Win32:
             if previous_window and previous_window != hwnd:
                 self.u.SetForegroundWindow(previous_window)
 
+    # --- opt-in background sends, replies and reactions (#92) ---
+    # Nothing is brought forward: text goes in with EM_REPLACESEL, which KakaoTalk takes as typing (WM_SETTEXT it
+    # does not), Enter is posted to the input box, and clicks and pixels go through Posted. Measured on KakaoTalk
+    # 26.10: the foreground window never changes, and the clipboard is not used for the text.
+
+    def _type_and_enter(self, hwnd, edit, text, reply=False):
+        """Put text in the (empty) input box and post Enter, only when the box holds exactly text (and, for a reply,
+        the reply bar still shows). Every error comes before Enter."""
+        buf = ctypes.create_unicode_buffer(text.replace("\n", "\r"))  # RichEdit keeps paragraphs as \r
+        self.u.SendMessageW(edit, 0x00C2, 1, ctypes.addressof(buf))  # EM_REPLACESEL, undoable
+        time.sleep(0.25)
+        try:
+            if self._input_text(edit) != text or (reply and not self._replying(hwnd)):
+                raise KakaoError("paste_mismatch", "the input box did not match the text; Enter was not pressed")
+            self._check_background(hwnd)
+        except BaseException:
+            empty = ctypes.create_unicode_buffer("")
+            self.u.SendMessageW(edit, self.WM_SETTEXT, 0, ctypes.addressof(empty))
+            raise
+        self._key_to(edit, self.VK_RETURN)
+        time.sleep(0.3)
+
+    def _check_background(self, hwnd):
+        """Recheck the pinned window, the session and the configuration right before a click or Enter."""
+        if self._bg is None:
+            return
+        if (hwnd != self._bg["hwnd"] or self.chat_windows().get(self._bg["title"]) != [hwnd]
+                or self.u.IsIconic(hwnd)):
+            raise KakaoError("background_unavailable", "the background chat changed")
+        if self.locked():
+            raise KakaoError("screen_locked", "the session is locked")
+        if self._bg["guard"] is not None:
+            self._bg["guard"]()  # settings may have changed while waiting for a menu
+
+    def _same_process(self, a, b):
+        pa, pb = w.DWORD(), w.DWORD()
+        self.u.GetWindowThreadProcessId(a, ctypes.byref(pa))
+        self.u.GetWindowThreadProcessId(b, ctypes.byref(pb))
+        return pa.value == pb.value
+
+    @contextmanager
+    def background_chat(self, title, guard=None):
+        """Pin one already open, not minimized chat window, without opening a room or bringing anything forward.
+        If KakaoTalk took the foreground anyway, it is handed back to the window that had it; when that fails,
+        background_restore_failed is set."""
+        if self._bg is not None:
+            raise KakaoError("background_unavailable", "another background chat is in use")
+        self.background_restore_failed = False
+        if self.locked():
+            raise KakaoError("screen_locked", "the session is locked")
+        found = self.chat_windows().get(title, [])
+        if not found:
+            raise KakaoError("room_not_open", "the chat must already be open in its own window")
+        if len(found) > 1:
+            raise KakaoError("room_ambiguous", "several windows have this title")
+        hwnd = found[0]
+        if self.u.IsIconic(hwnd):
+            raise KakaoError("background_unavailable", "the chat window is minimized; restore it, it may stay behind")
+        front = self.u.GetForegroundWindow()
+        self._bg = {"hwnd": hwnd, "title": title, "guard": guard, "screen": Posted(self, hwnd)}
+        try:
+            self._check_background(hwnd)
+            yield hwnd
+        finally:
+            self._bg = None
+            try:
+                now = self.u.GetForegroundWindow()
+                if now != front and now and self._same_process(now, hwnd):
+                    me = self.k.GetCurrentThreadId()
+                    threads = {self.u.GetWindowThreadProcessId(h, None) for h in (now, front) if h} - {me}
+                    for thread in threads:
+                        self.u.AttachThreadInput(me, thread, True)
+                    try:
+                        self.u.SetForegroundWindow(front)
+                    finally:
+                        for thread in threads:
+                            self.u.AttachThreadInput(me, thread, False)
+                    if self.u.GetForegroundWindow() != front:
+                        self.background_restore_failed = True
+            except Exception:
+                # A failure giving the foreground back must never turn a completed send into a retry.
+                self.background_restore_failed = True
 
     # --- right-click actions on the last own bubble (edit, delete). These use the real mouse. ---
 
@@ -468,7 +558,11 @@ class Win32:
         from .. import ui  # Windows-only GDI helpers, loaded on first use
         if not hasattr(self, "_ui"):
             self._ui, self._scr = ui, ui.Screen()
-        return self._ui, self._scr
+        return self._ui, (self._bg["screen"] if self._bg is not None else self._scr)
+
+    def _front(self, hwnd):
+        """True when hwnd may take a click or key now: it is the foreground window, or background mode posts to it."""
+        return self._bg is not None or self.u.GetForegroundWindow() == hwnd
 
     def _rect(self, hwnd):
         rect = w.RECT()
@@ -1592,7 +1686,7 @@ class Win32:
         one-item menu (전체 선택) instead, which selects nothing: it is closed and None returned, so a copy after it
         cannot hand back an older selection."""
         ui, scr = self._screen()
-        if self.u.GetForegroundWindow() != hwnd:
+        if not self._front(hwnd):
             raise self._focus_failed("the chat window lost the foreground; no click was made")
         scr.click(x, y, right=True)
         menu = self._wait_for(lambda: self._menu(hwnd), 1.0)
@@ -1741,9 +1835,10 @@ class Win32:
             if not done:  # after Enter or a reaction click an error would invite a repeat
                 raise
         finally:
-            self._screen()[1].move(*cursor)
-            if previous_window and previous_window != hwnd:
-                self.u.SetForegroundWindow(previous_window)
+            if self._bg is None:  # background mode moved neither the cursor nor the foreground
+                self._screen()[1].move(*cursor)
+                if previous_window and previous_window != hwnd:
+                    self.u.SetForegroundWindow(previous_window)
 
     def reply_text(self, hwnd, target, text):
         """Send text as a reply (인용 답장) to the target message. The menu's 답장 only opens the reply bar, which
@@ -1765,6 +1860,10 @@ class Win32:
             try:
                 if not self._wait_for(lambda: self._replying(hwnd) and self._input_text(edit) == self.REPLY_PLACEHOLDER):
                     raise KakaoError("reply_unverified", "reply mode did not open; nothing was sent")
+                if self._bg is not None:
+                    self._type_and_enter(hwnd, edit, text, reply=True)
+                    entered = True
+                    return
                 self._set_clip(text)
                 if not self._focus(hwnd, edit):
                     raise self._focus_failed("could not focus the input box; nothing was sent")
@@ -1811,7 +1910,7 @@ class Win32:
                 return None  # the picker, not the list
             return ui.who_reacted(*ui.window_capture(who))
         finally:
-            if self.u.GetForegroundWindow() == who:
+            if self._front(who):
                 scr.press(0x1B)
             self._wait_for(lambda: not self.u.IsWindowVisible(who), 1.0)
 
@@ -1875,8 +1974,8 @@ class Win32:
             rect = self._rect(picker)
             width, height, px = scr.grab(rect.left, rect.top, rect.right, rect.bottom)
             row = ui.picker_row(width, height, px)
-            if row is None or self.u.GetForegroundWindow() != picker:
-                if self.u.GetForegroundWindow() == picker:
+            if row is None or not self._front(picker):
+                if self._front(picker):
                     scr.press(0x1B)
                 raise KakaoError("react_unavailable", "the picker's 기본 row was not where expected; nothing was changed")
             scr.click(rect.left + ui.PICKER_X0 + self.PICKER_KINDS.index(kind) * ui.PICKER_STEP, rect.top + row)
@@ -1901,6 +2000,92 @@ class Win32:
 
     def folder_rooms(self, folder, limit, unread_only=False):
         raise KakaoError("folder_unsupported", "chat-list folders are read on macOS only for now")
+
+
+class Posted:
+    """ui.Screen's interface for background mode (#92): pixels come from PrintWindow and clicks and keys are posted
+    to KakaoTalk's own windows, so the cursor, the real keyboard and the foreground are never touched. A screen point
+    belongs to the topmost visible KakaoTalk window that holds it, as if no other app covered KakaoTalk. A menu
+    still pops up where the real cursor is: KakaoTalk places it there."""
+
+    def __init__(self, win, hwnd):
+        self.win, self.hwnd = win, hwnd
+        win.u.ScreenToClient.argtypes = [w.HWND, ctypes.POINTER(w.POINT)]
+
+    def _window_at(self, x, y, right=None, bottom=None):
+        """The topmost of the pinned chat, its menu and its popups holding the screen point, or the whole rectangle
+        from it to (right, bottom): a menu over part of the chat list does not hide the list (EnumWindows goes top
+        down). Another KakaoTalk window (another chat, the main list) is never chosen, even when it lies on top: a
+        posted message reaches only the window it is posted to."""
+        right, bottom = (x + 1, y + 1) if right is None else (right, bottom)
+        win, found = self.win, []
+        menu = win._menu(self.hwnd)
+        ours = {self.hwnd, *win._popups(self.hwnd), *([menu] if menu else [])}
+
+        def collect(h, _):
+            if h in ours:
+                r = win._rect(h)
+                if r.left <= x and right <= r.right and r.top <= y and bottom <= r.bottom:
+                    found.append(h)
+                    return False
+            return True
+        win.u.EnumWindows(win.enum_proc(collect), 0)
+        if not found:
+            raise KakaoError("background_unavailable", "the point to click or read is outside the chat window")
+        return found[0]
+
+    def grab(self, left, top, right, bottom, scale=1):
+        from .. import ui
+        h = self._window_at(left, top, right, bottom)
+        r = self.win._rect(h)
+        full_w, _, px = ui.window_capture(h)
+        width, height, x0 = right - left, bottom - top, left - r.left
+        rows = []
+        for y in range(top - r.top, bottom - r.top):
+            row = px[(y * full_w + x0) * 4:(y * full_w + x0 + width) * 4]
+            if scale > 1:
+                row = b"".join(row[i:i + 4] * scale for i in range(0, len(row), 4))
+            rows += [row] * scale
+        return width * scale, height * scale, b"".join(rows)
+
+    def cursor(self):
+        return None
+
+    def move(self, x, y):
+        pass
+
+    def click(self, x, y, right=False):
+        """Post a click to the deepest visible control under the point, after the background checks."""
+        win = self.win
+        win._check_background(self.hwnd)
+        target = self._window_at(x, y)
+        while True:
+            inner = [k for k in win._children(target) if win.u.IsWindowVisible(k) and win.u.GetParent(k) == target
+                     and (r := win._rect(k)).left <= x < r.right and r.top <= y < r.bottom]
+            if not inner:
+                break
+            target = inner[0]
+        point = w.POINT(x, y)
+        win.u.ScreenToClient(target, ctypes.byref(point))
+        at = ((point.y & 0xFFFF) << 16) | (point.x & 0xFFFF)
+        down, up, button = (0x0204, 0x0205, 2) if right else (0x0201, 0x0202, 1)
+        win.u.PostMessageW(target, 0x0200, 0, at)  # WM_MOUSEMOVE
+        time.sleep(0.05)
+        win.u.PostMessageW(target, down, button, at)
+        time.sleep(0.05)
+        win.u.PostMessageW(target, up, 0, at)
+        time.sleep(0.05)
+
+    def press(self, key):
+        """Post a key to what it is meant for: an open menu, else a popup of the chat (the reaction picker, the
+        who-reacted list), else the input box while the reply bar shows. With none of them nothing is posted:
+        Escape posted to an idle input box closes the chat window (measured on KakaoTalk 26.10)."""
+        win = self.win
+        target = win._menu(self.hwnd) or next(iter(win._popups(self.hwnd)), None)
+        if target is None and win._replying(self.hwnd):
+            target = win._child(self.hwnd, EDIT_CLASS)
+        if target is not None:
+            win._key_to(target, key)
 
 
 def approve_dialog(title, text):

@@ -138,6 +138,14 @@ How the backend uses it (`reply_text`, `react`):
 - `react(kind)` clicks 리액션, waits for the picker (an owned window with an `Edit`), finds the 기본 row by the red-yellow-blue of its first three cells below any 최근 사용 row (`ui.picker_row`), and clicks the kind's column. It finds the message again and reads the who-reacted list: `verified` is true when your badge is there.
 - `react(None)` reads the strip (`ui.reaction_chips`) and the who-reacted list (`ui.who_reacted`), and clicks the one chip only when the strip has one kind and the list one person, you; otherwise `react_remove_unavailable`, or `react_not_found` with no strip or no badge of yours. `verified` is true when the strip is gone afterwards.
 - `edit_last` and `unsend_last` raise `bubble_is_reply` when the lowest own bubble holds a line a shade darker than itself across its width, which is the line under a reply's quote (a long message's preview has one too and is refused the same way).
+
+### Windows: background-only (#92)
+
+Checked on KakaoTalk 26.10.0.5364, Windows 11 Pro, with a browser in front, in 나와의 채팅 (send, reply) and a two-person chat (react): the foreground window never changed. Background mode never calls `SetCursorPos` or `mouse_event`.
+
+- `WM_SETTEXT` fills the input box but a posted Enter then only adds a line. `EM_REPLACESEL` into the empty box counts as typing: a posted `WM_KEYDOWN`/`WM_KEYUP` Enter then sends it. Lines go in as `\r`.
+- A posted right-click on the list opens the same `EVA_Menu` as a real one, without taking the front, but KakaoTalk places it where the real cursor is. `PrintWindow` reads the list, the menu, the picker and the who-reacted list while other windows cover them. Posted left clicks on a menu item, the picker and the strip work like real ones; a posted Escape to the input box leaves reply mode, but with no reply bar it closes the chat window, so `Posted` never posts it then.
+- `background_chat(title, guard)` pins the one open, not minimized chat window (`room_not_open`, `room_ambiguous`, `background_unavailable`, `screen_locked`) and swaps the screen for `Posted`: grabs crop a `PrintWindow` capture of the topmost KakaoTalk window holding the area, clicks go to the deepest control under the point, and keys go to an open menu or popup of the chat, else the input box, never the chat window (Escape closes it). Every click and Enter first rechecks the pinned window, the lock and the configuration. If KakaoTalk took the front anyway, it is handed back; failing that sets `background_restore_failed`.
 - The pixel offsets are for 100% display scale and the default theme; elsewhere the checks fail and nothing is clicked.
 
 Findings about KakaoTalk for Mac that the macOS backend builds on are in [MACOS_NOTES.md](MACOS_NOTES.md).

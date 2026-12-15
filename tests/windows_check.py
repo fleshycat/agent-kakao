@@ -7,7 +7,8 @@ import pathlib
 import tempfile
 
 from fakes import code, run_all
-from winfakes import DLL, VK_RETURN, Room, fake_ctypes, make
+import winfakes
+from winfakes import DLL, VK_RETURN, Room, Wnd, fake_ctypes, make
 from agent_kakao.backends import windows
 
 
@@ -311,6 +312,130 @@ def test_send_text_on_a_locked_session_says_screen_locked():
     world.fg, world.refuse_fg, world.locked = world.other.h, True, True
     assert code(lambda: win.send_text(hwnd, "안녕")) == "screen_locked"
     assert not sent(world) and not [e for e in world.log if e[0] == "key"]
+
+
+# --- background-only (#92) ---
+
+def real_input(world):
+    return [e for e in world.log if e[0] in ("key", "tap", "click", "show")]
+
+
+def test_background_send_types_and_posts_enter_without_the_foreground():
+    win, world, _ = make([Room("방")])
+    world.clip = "원래 클립"
+    room, hwnd = chat(world)
+    world.fg = world.other.h
+    with win.background_chat("방") as pinned:
+        assert pinned == hwnd
+        win.send_text(pinned, "안녕\n두 줄")
+    assert sent(world) == ["안녕\n두 줄"] and room.own[-1] == "안녕\n두 줄"
+    assert world.fg == world.other.h and not real_input(world), "no real key, click or window change"
+    assert world.clip == "원래 클립" and not win.background_restore_failed and win._bg is None
+
+
+def test_background_chat_never_opens_restores_or_guesses_a_window():
+    win, world, _ = make([Room("방"), Room("다른 방")])
+    world.fg = world.other.h
+    assert code(lambda: win.background_chat("방").__enter__()) == "room_not_open"
+    assert not opened(world), "the room is never opened"
+    _, hwnd = chat(world)
+    world.fg = world.other.h
+    world.wins[hwnd].iconic = True
+    assert code(lambda: win.background_chat("방").__enter__()) == "background_unavailable"
+    world.wins[hwnd].iconic, world.locked = False, True
+    assert code(lambda: win.background_chat("방").__enter__()) == "screen_locked"
+    world.locked = False
+    world.chat_window(Room("방"))
+    assert code(lambda: win.background_chat("방").__enter__()) == "room_ambiguous"
+    assert world.fg == world.other.h and not real_input(world) and not sent(world)
+
+
+def test_background_send_rechecks_the_box_the_window_and_the_guard_before_enter():
+    win, world, _ = make([Room("방")])
+    _, hwnd = chat(world)
+    box = world.wins[hwnd].find(windows.EDIT_CLASS)
+    world.fg = world.other.h
+
+    calls = []
+
+    def stop():
+        calls.append(1)
+        if len(calls) > 1:  # fine when pinned, changed by the time of Enter
+            raise windows.KakaoError("background_unavailable", "the configuration changed during the action")
+    with win.background_chat("방", guard=stop) as pinned:
+        assert code(lambda: win.send_text(pinned, "안녕")) == "background_unavailable"
+    assert not sent(world) and box.text == "", "the typed text is taken out again"
+    real = world.message
+
+    def mangled(h, msg, wp, lp):
+        out = real(h, msg, wp, lp)
+        if msg == 0x00C2:
+            world.wins[h].text += "!"  # an IME or a hook changed the text
+        return out
+    world.message = mangled
+    with win.background_chat("방") as pinned:
+        assert code(lambda: win.send_text(pinned, "안녕")) == "paste_mismatch"
+        world.message = real
+        box.text = "초안"
+        assert code(lambda: win.send_text(pinned, "안녕")) == "input_not_empty", "a draft is never touched"
+        box.text = ""
+        world.wins[hwnd].title = "바뀐 방"
+        assert code(lambda: win.send_text(pinned, "안녕")) == "background_unavailable"
+    assert not sent(world) and ("posted", box.h, VK_RETURN) not in world.log
+
+
+def test_background_chat_hands_the_foreground_back_or_says_it_could_not():
+    win, world, _ = make([Room("방")])
+    _, hwnd = chat(world)
+    world.fg = world.other.h
+    with win.background_chat("방"):
+        world.fg = hwnd  # KakaoTalk took the foreground on its own
+    assert world.fg == world.other.h and not win.background_restore_failed
+    browser = Wnd(world, "Browser", "브라우저", rect=(0, 0, 50, 50), pid=2, thread=300)
+    with win.background_chat("방"):
+        world.fg = browser.h  # the person switched apps meanwhile: left alone
+    assert world.fg == browser.h and not win.background_restore_failed
+    world.refuse_fg = True  # only the notepad may take the foreground back, not the browser
+    with win.background_chat("방"):
+        world.fg = hwnd
+    assert world.fg == hwnd and win.background_restore_failed, "not given back, and the result says so"
+    with win.background_chat("방"):
+        pass
+    assert not win.background_restore_failed, "the flag is per action"
+
+
+def test_background_escape_goes_to_the_reply_bar_or_nowhere_never_to_the_chat_window():
+    win, world, _ = make([Room("방")])
+    _, hwnd = chat(world)
+    box = world.wins[hwnd].find(windows.EDIT_CLASS)
+    with win.background_chat("방"):
+        win._screen()[1].press(0x1B)  # nothing open: Escape posted to the idle box would close the chat
+        assert not [e for e in world.log if e[0] == "posted"]
+        win._replying = lambda h: True
+        win._screen()[1].press(0x1B)
+    assert [e for e in world.log if e[0] == "posted"] == [("posted", box.h, 0x1B)]
+    assert world.wins[hwnd].alive and not real_input(world)
+
+
+def test_posted_clicks_and_grabs_reach_only_the_pinned_chat():
+    win, world, _ = make([Room("방"), Room("다른 방")])
+    _, hwnd = chat(world)
+    _, other = chat(world, "다른 방")  # the same place on screen
+    world.top.insert(0, world.top.pop(world.top.index(world.wins[other])))  # EnumWindows: on top of the target
+    world.fg = world.other.h
+    lst = world.wins[hwnd].find(windows.LIST_CLASS)
+    with win.background_chat("방"):
+        scr = win._screen()[1]
+        scr.click(700, 300, right=True)
+        width, height, px = scr.grab(600, 159, 602, 161, scale=2)
+        assert code(lambda: scr.click(5, 5)) == "background_unavailable", "outside the chat: no other window"
+    mouse = [e for e in world.log if e[0] == "mouse"]
+    assert [e[2] for e in mouse] == [0x0200, 0x0204, 0x0205] and {e[1] for e in mouse} == {lst.h}, \
+        "posted to the pinned chat's list, never to the chat on top"
+    assert {(e[3], e[4]) for e in mouse} == {(100, 140)}, "in the list's client coordinates"
+    line, bg = bytes(winfakes.LINE) + b"\xff", bytes(winfakes.CHAT_BG) + b"\xff"
+    assert (width, height) == (4, 4) and px[:16] == line * 4 and px[32:48] == bg * 4, "cropped, then enlarged"
+    assert world.fg == world.other.h and not real_input(world)
 
 
 def test_lock_check_that_fails_keeps_focus_failed():
@@ -1280,6 +1405,17 @@ def test_reply_leaves_reply_mode_and_sends_nothing_when_it_cannot_verify():
     win._replying = lambda h: next(states, True)  # the bar opens with the menu item
     win.reply_text(7, TARGET, "답")
     assert taps.count(windows.Win32.VK_RETURN) == 1 and scr.clicks == [(1, 2, False)]
+
+
+def test_background_reply_types_into_the_box_and_never_presses_a_real_key():
+    typed = []
+    win, scr, taps = stubbed(_find_message=lambda h, t, w: FOUND, _menu_on=lambda *a: (1, 2),
+                             _wait_for=lambda fn, limit=2.0: True,
+                             _type_and_enter=lambda h, e, t, reply=False: typed.append((h, t, reply)))
+    win._set_clip = lambda text: typed.append(("clip", text))
+    win._bg = {"hwnd": 7, "screen": scr}
+    win.reply_text(7, TARGET, "답")
+    assert typed == [(7, "답", True)] and taps == [] and scr.clicks == [(1, 2, False)]
 
 
 def test_react_remove_clicks_the_chip_only_when_you_alone_reacted():

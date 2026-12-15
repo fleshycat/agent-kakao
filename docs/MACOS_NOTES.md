@@ -353,8 +353,9 @@ button. A window that does not have this shape is not closed.
   (`AXCollectionList`) of `AXSectionList`s described `최근 사용` (once you have used one) and `기본`; each cell is an
   `AXGroup` holding one `AXButton` whose description names the kind: `사랑`, `엄지척`, `체크`, `웃음`, `놀라움`, `슬픔`,
   then many more, some names repeated (several hearts are all `사랑`). `AXPress` on the button puts the reaction and
-  closes the popover; `AXCancel` on the popover closes it without choosing. Read through the cell's own children the
-  popover can turn up late, so it is searched from the table and tied to the cell by `AXParent`.
+  closes the popover; `AXCancel` on the popover closes it without choosing. For the picker and the who-reacted list, check
+  the target cell's direct children first (#85). If they show no popover yet, search from the table, since the
+  children can be late. Both paths require one popover with that cell as its `AXParent`.
 - **A message with reactions** grows (cell height 41 -> 70 for a one-line message) and gains two untitled, undescribed
   24x24 buttons under the body: the left one opens the picker again, the right one opens a who-reacted popover (static
   text `리액션`, one image per kind, a table with `N명` and then one row per person: a `프로필` button, the name, and

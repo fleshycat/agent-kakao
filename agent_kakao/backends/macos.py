@@ -844,17 +844,24 @@ class MacOS:
         return text
 
     @staticmethod
-    def _popover(table):
-        """(popover, first static text) of a popover open in a message row, or (None, None)."""
+    def _popovers(table):
+        """Popovers in message rows, in reverse order. Do not descend into the popovers themselves."""
         stack = [(0, k) for k in _kids(table)]
         while stack:
             depth, el = stack.pop()
             if _str(el, "AXRole") == "AXPopover":
-                first = next((_str(e, "AXValue") for e in _walk(el) if _str(e, "AXRole") == "AXStaticText"), None)
-                return el, first
-            if depth < 5:
+                yield el
+            elif depth < 5:
                 stack.extend((depth + 1, k) for k in _kids(el))
-        return None, None
+
+    @staticmethod
+    def _popover(table):
+        """(popover, first static text) of a popover open in a message row, or (None, None)."""
+        el = next(MacOS._popovers(table), None)
+        if el is None:
+            return None, None
+        first = next((_str(e, "AXValue") for e in _walk(el) if _str(e, "AXRole") == "AXStaticText"), None)
+        return el, first
 
     @_ax_errors
     def read_all(self, hwnd):
@@ -1140,22 +1147,44 @@ class MacOS:
     REACTIONS = tuple(REACTION_KINDS)
 
     def _row_popover(self, hwnd, row):
-        """The popover open under this row's cell, or None. It is looked for through the whole table and then tied
-        to the cell by its parent: read through the cell's own children it can turn up late."""
+        """The picker or who-reacted list belonging to this cell, or None if not uniquely identified."""
+        cell = row.get("cell")
         try:
-            popover, _ = self._popover(self._chat(hwnd, act=False)["table"])
-            return popover if popover is not None and _get(popover, "AXParent") == row["cell"] else None
-        except (KakaoError, AXFailure):
+            if cell is None or cell.attr("AXRole") != "AXCell":
+                return None
+            # In an inactive window the cell can expose its popover before the table does. An AX error
+            # is not an empty list. Only fall back when the cell answered but its children are late.
+            found = [k for k in cell.children() if k.attr("AXRole") == "AXPopover"]
+            if not found:
+                found = list(self._popovers(self._chat(hwnd, act=False)["table"]))
+            return found[0] if len(found) == 1 and found[0].attr("AXParent") == cell else None
+        except (KakaoError, AXFailure):  # cell.children() failing lands here: None, not the table's guess
             return None
 
-    def _close_popovers(self, hwnd):
-        """Cancel a popover left open in the message list (a picker that came up late, or under another row)."""
-        try:
-            popover, _ = self._popover(self._chat(hwnd, act=False)["table"])
-            if popover is not None:
-                _quiet(popover.perform, "AXCancel")
-        except (KakaoError, AXFailure):
-            pass
+    def _cancel_row_popover(self, hwnd, row, expected=None):
+        """Cancel this cell's popover and leave another row's alone. With expected, only that one (a replacement for
+        ours stays). Without it, after a timeout, every popover whose AXParent is the cell, from its children and the
+        table, even when two are open or another row has one too (then _row_popover finds none)."""
+        if expected is not None:
+            if self._row_popover(hwnd, row) == expected:
+                _quiet(expected.perform, "AXCancel")
+            return
+        # A popover whose AXParent cannot be read, or one that shows up after this, stays open.
+        cell, found = row.get("cell"), []
+        if cell is None:
+            return
+        for look in (lambda: cell.children(), lambda: self._popovers(self._chat(hwnd, act=False)["table"])):
+            try:
+                for k in look():
+                    try:
+                        if _str(k, "AXRole") == "AXPopover" and _get(k, "AXParent") == cell and k not in found:
+                            found.append(k)
+                    except AXFailure:
+                        pass
+            except (KakaoError, AXFailure):
+                pass
+        for popover in found:
+            _quiet(popover.perform, "AXCancel")
 
     @staticmethod
     def _reaction_buttons(row):
@@ -1181,14 +1210,14 @@ class MacOS:
         _quiet(buttons[1].perform, "AXPress")
         popover = self._wait(lambda: self._row_popover(hwnd, row), limit=PICKER_WAIT_S)
         if popover is None:
-            self._close_popovers(hwnd)
+            self._cancel_row_popover(hwnd, row)
             return None
         try:
             self.sleep(0.3)  # the list fills in a moment after the popover shows
             els = list(_walk(popover, 0, 8))
             texts = [_str(e, "AXValue") for e in els if _str(e, "AXRole") == "AXStaticText"]
             counts = [int(m[1]) for t in texts if t and (m := PEOPLE_RE.fullmatch(t.strip()))]
-            if WHO_TITLE not in texts or len(counts) != 1:
+            if WHO_TITLE not in texts or len(counts) != 1 or self._row_popover(hwnd, row) != popover:
                 return None
             def in_group(e):  # a kind's tab: an image inside a group (a parent that cannot be read is not one)
                 parent = _get(e, "AXParent")
@@ -1197,7 +1226,7 @@ class MacOS:
             return {"kinds": kinds, "people": counts[0],
                     "me": any(_str(e, "AXRole") == "AXImage" and _str(e, "AXDescription") == ME_BADGE for e in els)}
         finally:
-            _quiet(popover.perform, "AXCancel")
+            self._cancel_row_popover(hwnd, row, popover)
             self._wait(lambda: self._row_popover(hwnd, row) is None)
 
     @_ax_errors
@@ -1223,8 +1252,9 @@ class MacOS:
         _quiet(item.perform, "AXPress")
         popover = self._wait(lambda: self._row_popover(hwnd, row), limit=PICKER_WAIT_S)
         if popover is None:
-            self._close_popovers(hwnd)
-            raise KakaoError("react_unavailable", "the reaction picker did not appear; nothing was changed")
+            self._cancel_row_popover(hwnd, row)
+            raise KakaoError("react_unavailable", "the reaction picker could not be identified on this message "
+                             "before timeout; nothing was changed")
         try:
             sections = [e for e in _walk(popover, 0, 8) if _str(e, "AXSubrole") == "AXSectionList"
                         and _str(e, "AXDescription") == PICKER_SECTION]
@@ -1234,19 +1264,17 @@ class MacOS:
             if len(sections) != 1 or not wanted:
                 raise KakaoError("react_unavailable", f"the reaction picker offers no {REACTION_KINDS[kind]}; nothing "
                                  "was changed")
-            if not self._same_row(hwnd, target, row, "was changed"):
+            if not self._same_row(hwnd, target, row, "was changed") or self._row_popover(hwnd, row) != popover:
                 raise KakaoError("bubble_mismatch", "the chat changed while the picker was open; nothing was changed")
         except (KakaoError, AXFailure) as e:
-            _quiet(popover.perform, "AXCancel")
+            self._cancel_row_popover(hwnd, row, popover)
             if isinstance(e, AXFailure):
                 raise KakaoError("control_not_found", f"the chat window did not answer ({e}); nothing was changed") from e
             raise
         _quiet(wanted[0].perform, "AXPress")
         try:
             self._wait(lambda: self._row_popover(hwnd, row) is None)
-            late = self._row_popover(hwnd, row)
-            if late is not None:
-                _quiet(late.perform, "AXCancel")
+            self._cancel_row_popover(hwnd, row, popover)
             self.sleep(0.3)
             _, now = self._message_row(hwnd, target, "was changed")
             who = self._who(hwnd, now)

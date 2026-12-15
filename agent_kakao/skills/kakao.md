@@ -197,7 +197,7 @@ If you have a shell, still never run `leave` or `leave-channels` unless the user
 | `message_not_found` | | no loaded message fits `--to-text` (and `--sender`, `--date`, `--time`) | `read` shows what is loaded, `history` loads more; never guess a text. Several fits is not an error: see `ambiguous` below |
 | `reply_unavailable` | | the message's menu offers no 답장 (open-chat rooms offer 댓글 instead); nothing was sent | tell the user |
 | `reply_unverified` | | the reply bar did not show the target; nothing was sent | tell the user; do not repeat blindly |
-| `react_unavailable` | | no 리액션 in the menu (your own chat 나와의 채팅 has none) or the picker did not offer that kind | tell the user |
+| `react_unavailable` | | no enabled 리액션 in the menu (your own chat 나와의 채팅 has none), the picker could not be identified in time, or it did not offer that kind | tell the user |
 | `react_not_found` | | `--remove`: you have no reaction on that message | nothing to do |
 | `react_remove_unavailable` | | `--remove`: other people or several kinds of reactions are on the message, so your chip cannot be told apart | tell the user to take it off in KakaoTalk |
 | `reply_unsupported` / `react_unsupported` | | this backend cannot reply or react; nothing changed | tell the user; no workaround |

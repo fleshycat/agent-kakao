@@ -763,6 +763,17 @@ class Win32:
             if previous_window and previous_window != hwnd:
                 self.u.SetForegroundWindow(previous_window)
 
+    def _dialog_default(self, dialog, name):
+        """The file a save dialog writes if it ignores a new name: its suggested name in the folder its address bar
+        shows. None when that cannot be read or the file is already there (then it is the person's)."""
+        address = next((t for k in self._children(dialog) if self._text(self.u.GetClassNameW, k) == "ToolbarWindow32"
+                        and ": " in (t := self._control_text(k))), "")
+        suggested, folder = self._control_text(name), pathlib.Path(address.partition(": ")[2])
+        if not suggested or not address or not folder.is_absolute():
+            return None
+        f = folder / (suggested if suggested.lower().endswith(".txt") else suggested + ".txt")
+        return None if f.exists() else f
+
     def export_all(self, hwnd, folder):
         """The room's whole history through KakaoTalk's own save (Ctrl+S): the same text a copy gives, after a header
         line. It is saved to a new file of its own in folder, read, then deleted; nothing else in folder is touched.
@@ -771,7 +782,7 @@ class Win32:
         edit = self.check_input(hwnd)
         previous_window = self.u.GetForegroundWindow()
         target = pathlib.Path(folder) / f"{EXPORT_PREFIX}{uuid.uuid4().hex}.txt"
-        dialog = progress = None
+        dialog = progress = stray = None
         ours = False  # only a file this call asked KakaoTalk to write is ever deleted
         before = set(self._process_windows(hwnd, "#32770"))
 
@@ -781,9 +792,12 @@ class Win32:
         def new_dialogs():  # owned by this chat window and opened since this call began; one elsewhere saves another room
             return [d for d in self._process_windows(hwnd, "#32770") if d not in before and self._owner(d) == hwnd]
 
+        def saved():  # stray: the dialog's own name in its own folder, should it save there after all
+            return stray if stray and stray.exists() and not target.exists() else target
+
         def size():
             try:
-                return target.stat().st_size
+                return saved().stat().st_size
             except OSError:
                 return -1
 
@@ -823,7 +837,11 @@ class Win32:
                          if self._text(self.u.GetClassNameW, k) == "Button" and self.u.GetDlgCtrlID(k) == 1), None)
             buf = ctypes.create_unicode_buffer(str(target))
             if name:
-                self._send(name, self.WM_SETTEXT, 0, ctypes.addressof(buf), required=False)
+                stray = self._dialog_default(dialog, name)
+                # Not WM_SETTEXT: the box then shows the new path, but the dialog is not told and saves under its own
+                # name in its last folder. Replacing the selection tells it, as typing does.
+                self._send(name, 0x00B1, 0, -1, required=False)  # EM_SETSEL, all
+                self._send(name, 0x00C2, 0, ctypes.addressof(buf), required=False)  # EM_REPLACESEL
             if not name or not save or self._control_text(name) != str(target) or target.exists():
                 raise KakaoError("save_dialog_unexpected", "could not type a new file name into the save dialog; "
                                  "nothing saved")
@@ -847,7 +865,7 @@ class Win32:
                 if time.time() > deadline:
                     raise KakaoError("export_timeout", f"KakaoTalk's save did not finish in {EXPORT_TIMEOUT_S}s")
             try:
-                text = target.read_bytes().decode("utf-8-sig")
+                text = saved().read_bytes().decode("utf-8-sig")
             except (OSError, UnicodeDecodeError):
                 raise KakaoError("export_unreadable", "KakaoTalk's saved chat could not be read as UTF-8 text") from None
             self.last_load = {"stop_reason": "exported"}  # why loading stopped, as read_all reports it
@@ -858,9 +876,10 @@ class Win32:
                     self.u.PostMessageW(d, 0x0111, 2, 0)  # IDCANCEL, only dialogs this call's presses opened
             if alive(progress):
                 self.u.PostMessageW(progress, 0x0010, 0, 0)  # WM_CLOSE: its buttons open a folder or confirm
-            if ours:
+            for f in (target, stray) if ours else ():
                 with contextlib.suppress(OSError):
-                    target.unlink(missing_ok=True)
+                    if f:
+                        f.unlink(missing_ok=True)
             if previous_window and previous_window != hwnd:
                 self.u.SetForegroundWindow(previous_window)
 

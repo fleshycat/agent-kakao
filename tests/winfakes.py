@@ -99,6 +99,7 @@ class World:
         self.no_save_dialog = self.odd_save_dialog = self.export_stalls = False  # KakaoTalk's own save (Ctrl+S)
         self.export_encoding = "utf-8"
         self.hung = None
+        self.save_folder, self.save_deaf = None, False  # where the save dialog opens; whether it ignores a new name
         self.exe = "C:\\Program Files (x86)\\Kakao\\KakaoTalk\\KakaoTalk.exe"
         self.other = Wnd(self, "Notepad", "메모장", rect=(0, 0, 50, 50), pid=1, thread=200)  # the person's own app
         self.fg = self.other.h
@@ -337,6 +338,9 @@ class World:
         if msg == 0x000C:  # WM_SETTEXT
             wnd.text = ctypes.wstring_at(lp)
             return True
+        if msg == 0x00C2:  # EM_REPLACESEL with everything selected: the dialog hears of it, unlike WM_SETTEXT
+            wnd.text = wnd.heard = ctypes.wstring_at(lp)
+            return 0
         if msg == 0x000E:  # WM_GETTEXTLENGTH
             return len(wnd.text)
         if msg == 0x000D:  # WM_GETTEXT
@@ -469,12 +473,14 @@ class World:
     # --- KakaoTalk's own save of a chat (Ctrl+S): a save dialog, then a progress window that stays open ---
     def open_save(self, chat):
         dialog = Wnd(self, "#32770", "다른 이름으로 저장", owner=chat, rect=(300, 200, 900, 600))
-        Wnd(self, "Edit", parent=dialog, ctrl=9 if self.odd_save_dialog else 1001)
+        Wnd(self, "Edit", parent=dialog, ctrl=9 if self.odd_save_dialog else 1001, text=f"KakaoTalk_{chat.title}")
+        Wnd(self, "ToolbarWindow32", parent=dialog, ctrl=1001, text=f"주소: {self.save_folder}" if self.save_folder else "")
         Wnd(self, "Button", parent=dialog, ctrl=1)
         self.fg = dialog.h
 
     def save_click(self, dialog):
-        path, chat = dialog.find("Edit").text, dialog.owner
+        path, chat = None if self.save_deaf else getattr(dialog.find("Edit"), "heard", None), dialog.owner
+        path = path or str(pathlib.Path(self.save_folder) / f"KakaoTalk_{chat.title}.txt")
         self.close(dialog)
         Wnd(self, CHAT_CLASS, "", owner=chat, rect=(650, 300, 950, 527))  # 대화 내보내기 ... 완료되었습니다. [확인]
         if not self.export_stalls:

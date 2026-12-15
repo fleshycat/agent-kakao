@@ -10,6 +10,7 @@ import types
 
 from fakes import code, run_all
 from winfakes import DLL, VK_RETURN, Room, fake_ctypes, make
+from agent_kakao import cli
 from agent_kakao.backends import windows
 from agent_kakao.bridge import EXPORT_FILES
 from agent_kakao.messages import export_title
@@ -1142,6 +1143,67 @@ def test_export_all_that_writes_no_file_gives_up_soon():
     start = windows.time.time()
     assert code(lambda: win.export_all(hwnd, folder)) == "export_timeout"
     assert windows.time.time() - start < 30
+
+
+def test_a_hung_kakaotalk_stops_history_and_send():
+    win, world, hwnd, folder = saving()
+    world.hung = True
+    for call in (lambda: win.export_all(hwnd, folder), lambda: win.read_all(hwnd), lambda: win.send_text(hwnd, "안녕")):
+        assert code(call) == "kakao_not_responding"
+    assert not dialogs(world) and not sent(world) and cli.RETRY["kakao_not_responding"] == "wait"
+
+
+def test_export_all_cancels_a_save_dialog_that_does_not_answer():
+    for hung, failure in (({0x00C2}, "save_dialog_unexpected"), ({0x00F5}, "export_timeout")):
+        win, world, hwnd, folder = saving()
+        world.hung = hung
+        assert code(lambda: win.export_all(hwnd, folder)) == failure
+        assert not dialogs(world) and list(folder.iterdir()) == []
+
+
+def test_send_file_cancels_a_picker_that_does_not_answer():
+    for hung, failure in (({0x000C}, "picker_unexpected"), ({0x00F5}, "file_dialog_not_found")):
+        win, world, hwnd, folder = saving()
+        world.hung = hung
+        assert code(lambda: win.send_file(hwnd, "C:\\a.txt")) == failure and not dialogs(world)
+        assert not [e for e in world.log if e[0] == "file_sent"]
+
+
+def test_export_all_reads_and_deletes_a_save_that_went_to_the_dialogs_own_folder():
+    win, world, hwnd, folder = saving()
+    world.save_folder, world.save_deaf = tempfile.mkdtemp(), True
+    other = pathlib.Path(world.save_folder)
+    (other / "KakaoTalk_내가저장.txt").write_text("내 것", "utf-8")
+    assert export_title(win.export_all(hwnd, folder)) == "방"
+    assert [f.name for f in other.iterdir()] == ["KakaoTalk_내가저장.txt"] and list(folder.iterdir()) == []
+
+
+def test_export_all_says_where_a_save_it_cannot_find_may_be():
+    win, world, hwnd, folder = saving()
+    world.save_folder, world.save_deaf, seen = tempfile.mkdtemp(), True, win._dialog_default
+    win._dialog_default = lambda d, n: (None, seen(d, n)[1])  # the address bar names no path, as for Documents
+    assert code(lambda: win.export_all(hwnd, folder)) == "export_timeout"
+    assert "KakaoTalk_방.txt" in win.export_lost and world.save_folder in win.export_lost
+    world.save_deaf = False
+    win.export_all(hwnd, folder)
+    assert win.export_lost is None, "a save that worked leaves nothing"
+
+
+def test_open_room_gives_everything_back_when_kakaotalk_hangs():
+    win, world, _ = make([Room("방")])
+    world.hung = {0x000C}
+    assert code(lambda: win.open_room("방")) == "kakao_not_responding" and world.fg == world.other.h
+    attached = [e[1:] for e in world.log if e[0] == "attach"]
+    assert sorted(t for t, on in attached if on) == sorted(t for t, on in attached if not on) != []
+
+
+def test_export_all_never_deletes_a_file_that_was_in_the_dialogs_folder():
+    win, world, hwnd, folder = saving()
+    world.save_folder = tempfile.mkdtemp()
+    mine = pathlib.Path(world.save_folder) / "KakaoTalk_방.txt"
+    mine.write_text("내 것", "utf-8")
+    win.export_all(hwnd, folder)
+    assert mine.read_text("utf-8") == "내 것" and list(folder.iterdir()) == []
 
 
 def test_export_all_names_its_file_as_the_sweep_expects():

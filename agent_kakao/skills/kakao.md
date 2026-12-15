@@ -106,7 +106,7 @@ agent-kakao skills get kakao       # this guide; `skills list` for the others
 
 `read` sees only what the window has loaded (about 10 messages when it opens). Use `history` for older messages, then read the log file it returns. Logs are JSON lines: `date`, `time`, `sender`, `text`.
 
-With `history_export` on in config.json (Windows), `history` reads KakaoTalk's own save of the chat in seconds and returns `source: "export"`. When that fails it scrolls as before and returns `source: "scroll"` with `export_error` (why). The log is the same either way. If `export_leftover` is there, tell the person: each path is a whole chat in plain text that could not be deleted (the next `history` tries again).
+With `history_export` on in config.json (Windows), `history` reads KakaoTalk's own save of the chat in seconds and returns `source: "export"`. When that fails it scrolls as before and returns `source: "scroll"` with `export_error` (why). The log is the same either way. If `export_leftover` is there, tell the person: each entry is a whole chat in plain text that could not be deleted, or the place (file name and folder) where a failed save may have put one. The next `history` deletes only those in `saved-chats`; the person should check and delete the others.
 
 ### How much a read covers
 
@@ -186,6 +186,7 @@ If you have a shell, still never run `leave` or `leave-channels` unless the user
 | `not_a_photo` | | the room's last message is not a photo | read the room first |
 | **UI got in the way; nothing was sent** | | | |
 | `focus_failed` / `paste_mismatch` / `empty_transcript` / `clipboard_busy` / `control_not_found` / `search_unavailable` / `chat_tab_unavailable` | safe | focus lost, paste did not match, copy came back empty, or search/chat tab not ready | run it again once |
+| `kakao_not_responding` | wait | Windows: KakaoTalk did not answer for 15 s; nothing was sent | tell the user KakaoTalk seems to hang; run it again once it responds |
 | `screen_locked` | wait | the Mac's screen is locked, or there is no GUI session (SSH, login window), so KakaoTalk's windows and menus cannot be reached, or the Windows session is locked so KakaoTalk cannot come to the front; nothing was done | ask the user to unlock it (or run in the desktop session), then run it again |
 | `picker_not_found` / `picker_unexpected` / `file_dialog_not_found` | | `send-file`: the file picker or send dialog did not behave; nothing sent | tell the user; do not repeat |
 | `viewer_not_found` | | `full` / `photo`: the viewer window did not open | tell the user; do not repeat |

@@ -739,6 +739,8 @@ class Bridge:
         if export_error:
             out["export_error"] = export_error
         left = self._sweep_exports()
+        if self.config().get("history_export") and (lost := getattr(self.win, "export_lost", None)):
+            left.append(lost)
         if left:
             out["export_leftover"] = left
         return out

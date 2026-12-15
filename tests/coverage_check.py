@@ -262,6 +262,12 @@ def test_history_tells_of_a_saved_chat_it_could_not_delete():
             assert out["export_leftover"] == [str(stuck)] and out["messages"] == 2
 
 
+def test_history_tells_where_a_failed_save_may_have_gone():
+    with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+        c.win.lines, c.win.export_error, c.win.export_lost = lines(2), "export_timeout", "KakaoTalk_방.txt (주소: 문서)"
+        assert c.b.history("a")["export_leftover"] == ["KakaoTalk_방.txt (주소: 문서)"]
+
+
 def test_history_export_that_stops_short_falls_back():
     with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
         c.win.lines = lines(6)
@@ -429,8 +435,8 @@ def test_windows_history_reports_why_loading_stopped():
         def GetWindowRect(self, *a):
             pass
 
-        def SendMessageW(self, *a):
-            pass
+        def SendMessageTimeoutW(self, *a):
+            return 1
     win = object.__new__(windows.Win32)
     win.u, win._child = User32(), lambda hwnd, cls: 1
     saved_sleep = windows.time.sleep

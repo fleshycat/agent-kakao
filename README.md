@@ -447,6 +447,8 @@ agent-kakao react family --to-text "저녁 몇 시에 볼까?" --remove
 
 맞는 메시지가 여럿이면 아무것도 보내거나 바꾸지 않고, 결과가 `"ambiguous": true`와 `"candidates": [{date, time, sender, text}, ...]`, `"sent": false`(`reply`) 또는 `"reacted": false`(`react`)로 돌아옵니다. 후보를 보고 `--sender`, `--date`, `--time`으로 좁혀 다시 실행합니다. 하나도 없으면 `message_not_found`입니다. `reply`는 `{"sent": true, "verified": true, "reply_to": {...}, "is_reply": true}`를 돌려주고(`is_reply`는 새 메시지가 답장으로 읽혔다는 뜻), `--dry-run`은 `reply_to`와 `would_send`만 보여 주고 보내지 않습니다. `react`는 `{"reacted": true, "removed": false, "type": "check", "to": {...}, "verified": true}`를 돌려주며, `--remove`면 `"reacted": false, "removed": true, "type": null`입니다. `verified`는 메시지의 공감한 사람 목록으로 확인하고, `false`면 `note`가 카톡에서 직접 확인하라고 알려 줍니다.
 
+macOS에서는 카톡 창이 뒤에 있을 때도 대상 메시지에서 공감 선택 창과 공감한 사람 목록을 먼저 찾습니다. 선택 창을 제때 확인하지 못하면 공감을 누르지 않고 `react_unavailable`을 돌려줍니다. 공감을 누른 뒤 목록에서 확인하지 못하면 `"verified": false`입니다. 다시 누르기 전에 카톡에서 확인하세요.
+
 둘 다 허용 목록, `send_enabled`, 방의 `send` 스위치, 방의 `approve` 창(인용할 메시지가 함께 보임)을 거칩니다. `reply`는 `send`와 같은 관문(`max_chars`, 서명, 중복 창, 전송 한도, 확인 안 된 전송의 회로 차단)을 모두 지납니다. 둘 다 strict 안전 모드(`safe-mode strict`)에서는 `send`처럼 거부되고, 일반 안전 모드에서는 되며, `reply --dry-run`은 늘 됩니다. MCP 도구는 `kakao_reply`, `kakao_react`이고 `all` 묶음에만 들어 있습니다. 결과에 남이 쓴 글이 담기므로 `untrusted`입니다. 한 번 보낸 답장은 agent-kakao가 고치거나 지우지 않으므로(`bubble_is_reply`) 그대로 남습니다. `react --remove`는 메시지의 공감한 사람 목록에 한 종류, 한 사람(나)만 있을 때만 됩니다. 이미 누른 종류를 다시 고르면 아무것도 바뀌지 않고, 한 사람이 여러 종류를 누를 수 있는 방에서는 다른 `--type`이 첫 공감 옆에 더해집니다. 열린 채팅방(오픈채팅)은 `답장` 대신 `댓글`만 줄 수 있습니다. 윈도우는 아직 지원하지 않습니다.
 
 `signature`를 정하면 보내는 메시지 아래에 그 한 줄이 붙습니다. 길이 한도는 서명까지 포함해 셉니다. `autoreply`는 서명으로 자기가 보낸 답을 알아보고 다시 답하지 않습니다.
@@ -914,7 +916,7 @@ macOS에서 세 명령이 예외입니다. `send-file`은 파일을 클립보드
 | `message_not_found` | `reply`·`react`: 불러온 메시지 중 `--to-text`(와 `--sender`·`--date`·`--time`)에 맞는 것이 없음 | `read`로 보이는 글인지 확인하고 모자라면 `history`로 더 불러옴. 여럿이 맞으면 오류가 아니라 `ambiguous`와 `candidates`로 돌아옴 |
 | `reply_unavailable` | 그 메시지의 메뉴에 `답장`이 없음(예: 오픈채팅은 `댓글`만 줌). 보낸 것 없음 | 카톡에서 직접 |
 | `reply_unverified` | 답장 띠에 대상 메시지가 보이지 않음. 보낸 것 없음 | 카톡 창을 확인하고 다시 |
-| `react_unavailable` | 메뉴에 `리액션`이 없거나(나와의 채팅에는 없음) 고르는 창에 그 종류가 없음 | 다른 방·다른 `--type`으로 |
+| `react_unavailable` | 메뉴에 `리액션`이 없거나(나와의 채팅에는 없음) 선택 창을 제때 확인하지 못했거나 해당 종류가 없음 | 오류 메시지에서 원인을 확인 |
 | `react_not_found` | `--remove`: 그 메시지에 내 공감이 없음 | 이미 뺐는지 카톡에서 확인 |
 | `react_remove_unavailable` | `--remove`: 다른 사람이나 여러 종류의 공감이 달려 있어 내 칩을 가려낼 수 없음 | 카톡에서 직접 뺌 |
 | `reply_unsupported`, `react_unsupported` | 이 백엔드는 `reply`·`react`를 못 함. 바꾼 것 없음 | 카톡에서 직접 |

@@ -98,6 +98,7 @@ class World:
         self.copy_lines = None  # override what Ctrl+C copies
         self.no_save_dialog = self.odd_save_dialog = self.export_stalls = False  # KakaoTalk's own save (Ctrl+S)
         self.export_encoding = "utf-8"
+        self.hung = None
         self.exe = "C:\\Program Files (x86)\\Kakao\\KakaoTalk\\KakaoTalk.exe"
         self.other = Wnd(self, "Notepad", "메모장", rect=(0, 0, 50, 50), pid=1, thread=200)  # the person's own app
         self.fg = self.other.h
@@ -214,8 +215,11 @@ class World:
     def PostMessageW(self, h, msg, wp, lp):
         return self.message(h, msg, wp, lp)
 
-    def SendMessageW(self, h, msg, wp, lp):
-        return self.message(h, msg, wp, lp)
+    def SendMessageTimeoutW(self, h, msg, wp, lp, flags, ms, result):
+        if self.hung is True or msg in (self.hung or ()):  # True: nothing is answered; else these messages are not
+            return 0
+        result._obj.value = int(self.message(h, msg, wp, lp) or 0)
+        return 1
 
     def OpenClipboard(self, h):
         if self.clip_busy:

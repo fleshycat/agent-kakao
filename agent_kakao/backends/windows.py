@@ -27,6 +27,7 @@ SAVE_NAME_ID, SAVE_TRIES, SAVE_WAIT_S, FOCUS_TRIES = 1001, 3, 6, 5
 EXPORT_TIMEOUT_S, EXPORT_STABLE_S, EXPORT_NO_FILE_S, EXPORT_PREFIX = 120, 1.0, 10, "agent-kakao-export-"
 PROGRESS_SIZE = ((250, 360), (180, 280))  # (width, height) ranges of the progress window
 APPROVE_TIMEOUT_MS = 120_000
+SEND_TIMEOUT_MS = 15_000  # a slow PC may take seconds to open a room; a window that answers takes milliseconds
 
 
 class Win32:
@@ -61,8 +62,8 @@ class Win32:
         u.GetKeyboardState.argtypes = [ctypes.POINTER(ctypes.c_ubyte)]
         u.SetKeyboardState.argtypes = [ctypes.POINTER(ctypes.c_ubyte)]
         u.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
-        u.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
-        u.SendMessageW.restype = ctypes.c_ssize_t
+        u.SendMessageTimeoutW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM, w.UINT, w.UINT, ctypes.POINTER(ctypes.c_size_t)]
+        u.SendMessageTimeoutW.restype = ctypes.c_ssize_t
         u.OpenClipboard.argtypes = [w.HWND]
         u.GetClipboardData.argtypes = [w.UINT]
         u.GetClipboardData.restype = w.HANDLE
@@ -246,7 +247,7 @@ class Win32:
         self.last_load = {"stop_reason": "limit"}  # why loading stopped, for Bridge; never proof the history is whole
         for _ in range(HISTORY_MAX_ROUNDS):
             for _ in range(10):
-                self.u.SendMessageW(control, 0x020A, 120 << 16, point)
+                self._send(control, 0x020A, 120 << 16, point)
                 time.sleep(0.02)
             time.sleep(0.4)
             longer = self.read_raw(hwnd)
@@ -285,10 +286,21 @@ class Win32:
         finally:
             self._set_clip(previous)
 
+    def _send(self, hwnd, message, wparam, lparam, required=True):
+        """SendMessage that gives up after SEND_TIMEOUT_MS, so a KakaoTalk that hangs cannot hold the UI lock for good.
+        Then it raises kakao_not_responding, or returns None when not required: the caller checks the outcome itself.
+        Never used after the Enter that sends, so the error always means nothing was sent."""
+        result = ctypes.c_size_t()
+        if self.u.SendMessageTimeoutW(hwnd, message, wparam, lparam, 0, SEND_TIMEOUT_MS, ctypes.byref(result)):
+            return result.value
+        if required:
+            raise KakaoError("kakao_not_responding", f"KakaoTalk did not answer in {SEND_TIMEOUT_MS // 1000}s; stopped")
+        return None
+
     def _input_text(self, edit):
-        size = self.u.SendMessageW(edit, self.WM_GETTEXTLENGTH, 0, 0) + 1
+        size = self._send(edit, self.WM_GETTEXTLENGTH, 0, 0) + 1
         buf = ctypes.create_unicode_buffer(size)
-        self.u.SendMessageW(edit, self.WM_GETTEXT, size, ctypes.addressof(buf))
+        self._send(edit, self.WM_GETTEXT, size, ctypes.addressof(buf))
         return buf.value.replace("\r\n", "\n").replace("\r", "\n")
 
     def check_input(self, hwnd):
@@ -346,14 +358,14 @@ class Win32:
 
     def _search(self, edit, text):
         buf = ctypes.create_unicode_buffer(text)
-        self.u.SendMessageW(edit, self.WM_SETTEXT, 0, ctypes.addressof(buf))
+        self._send(edit, self.WM_SETTEXT, 0, ctypes.addressof(buf))
         en_change = (0x0300 << 16) | self.u.GetDlgCtrlID(edit)
-        self.u.SendMessageW(self.u.GetParent(edit), 0x0111, en_change, edit)
+        self._send(self.u.GetParent(edit), 0x0111, en_change, edit)
 
     def _double_click(self, hwnd, x, y):
         point = (y << 16) | x
         for message, wparam in ((0x0201, 1), (0x0202, 0), (0x0203, 1), (0x0202, 0)):
-            self.u.SendMessageW(hwnd, message, wparam, point)
+            self._send(hwnd, message, wparam, point)
 
     def open_room(self, title):
         """Search the chat list and open the room whose window title matches exactly.
@@ -453,7 +465,7 @@ class Win32:
             time.sleep(0.25)
             if self._input_text(edit) != text or self.u.GetForegroundWindow() != hwnd:
                 empty = ctypes.create_unicode_buffer("")
-                self.u.SendMessageW(edit, self.WM_SETTEXT, 0, ctypes.addressof(empty))
+                self._send(edit, self.WM_SETTEXT, 0, ctypes.addressof(empty))
                 raise KakaoError("paste_mismatch", "the input box did not match the text; Enter was not pressed")
             self._tap(self.VK_RETURN)
             entered = True
@@ -675,9 +687,10 @@ class Win32:
         return self.u.GetWindow(hwnd, 4)  # GW_OWNER
 
     def _control_text(self, hwnd):
-        size = self.u.SendMessageW(hwnd, self.WM_GETTEXTLENGTH, 0, 0) + 1
+        """A dialog control's text, or "" when it does not answer: callers then close the dialog as not theirs."""
+        size = (self._send(hwnd, self.WM_GETTEXTLENGTH, 0, 0, required=False) or 0) + 1
         buf = ctypes.create_unicode_buffer(size)
-        self.u.SendMessageW(hwnd, self.WM_GETTEXT, size, ctypes.addressof(buf))
+        self._send(hwnd, self.WM_GETTEXT, size, ctypes.addressof(buf), required=False)
         return buf.value
 
     def send_file(self, hwnd, path):
@@ -709,11 +722,11 @@ class Win32:
                        if self._text(self.u.GetClassNameW, k) == "Button" and self.u.GetDlgCtrlID(k) == 1), None)
             buf = ctypes.create_unicode_buffer(path)
             if name:
-                self.u.SendMessageW(name, self.WM_SETTEXT, 0, ctypes.addressof(buf))
+                self._send(name, self.WM_SETTEXT, 0, ctypes.addressof(buf), required=False)
             if not name or not ok or self._control_text(name) != path:
                 self.u.PostMessageW(picker, 0x0111, 2, 0)  # IDCANCEL
                 raise KakaoError("picker_unexpected", "could not type the path into the file picker; nothing sent")
-            self.u.SendMessageW(ok, 0x00F5, 0, 0)  # BM_CLICK
+            self._send(ok, 0x00F5, 0, 0, required=False)  # BM_CLICK; an error box holds it until closed
             dialog = None
             for _ in range(50):
                 time.sleep(0.1)
@@ -810,13 +823,13 @@ class Win32:
                          if self._text(self.u.GetClassNameW, k) == "Button" and self.u.GetDlgCtrlID(k) == 1), None)
             buf = ctypes.create_unicode_buffer(str(target))
             if name:
-                self.u.SendMessageW(name, self.WM_SETTEXT, 0, ctypes.addressof(buf))
+                self._send(name, self.WM_SETTEXT, 0, ctypes.addressof(buf), required=False)
             if not name or not save or self._control_text(name) != str(target) or target.exists():
                 raise KakaoError("save_dialog_unexpected", "could not type a new file name into the save dialog; "
                                  "nothing saved")
             others = set(self._process_windows(hwnd, CHAT_CLASS))
             ours = True
-            self.u.SendMessageW(save, 0x00F5, 0, 0)  # BM_CLICK
+            self._send(save, 0x00F5, 0, 0, required=False)  # BM_CLICK; an error box holds it until closed
             deadline, last, since = time.time() + EXPORT_TIMEOUT_S, -1, time.time()
             while True:
                 time.sleep(0.1)
@@ -1838,7 +1851,7 @@ class Win32:
             edit = self._child(hwnd, EDIT_CLASS)
             if self._input_text(edit) not in INPUT_PLACEHOLDERS + (self.REPLY_PLACEHOLDER,):
                 empty = ctypes.create_unicode_buffer("")
-                self.u.SendMessageW(edit, self.WM_SETTEXT, 0, ctypes.addressof(empty))
+                self._send(edit, self.WM_SETTEXT, 0, ctypes.addressof(empty))
         except KakaoError:
             pass
 

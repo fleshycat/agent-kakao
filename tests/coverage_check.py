@@ -429,8 +429,8 @@ def test_windows_history_reports_why_loading_stopped():
         def GetWindowRect(self, *a):
             pass
 
-        def SendMessageW(self, *a):
-            pass
+        def SendMessageTimeoutW(self, *a):
+            return 1
     win = object.__new__(windows.Win32)
     win.u, win._child = User32(), lambda hwnd, cls: 1
     saved_sleep = windows.time.sleep

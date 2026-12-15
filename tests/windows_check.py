@@ -10,6 +10,7 @@ import types
 
 from fakes import code, run_all
 from winfakes import DLL, VK_RETURN, Room, fake_ctypes, make
+from agent_kakao import cli
 from agent_kakao.backends import windows
 from agent_kakao.bridge import EXPORT_FILES
 from agent_kakao.messages import export_title
@@ -1142,6 +1143,30 @@ def test_export_all_that_writes_no_file_gives_up_soon():
     start = windows.time.time()
     assert code(lambda: win.export_all(hwnd, folder)) == "export_timeout"
     assert windows.time.time() - start < 30
+
+
+def test_a_hung_kakaotalk_stops_history_and_send():
+    win, world, hwnd, folder = saving()
+    world.hung = True
+    for call in (lambda: win.export_all(hwnd, folder), lambda: win.read_all(hwnd), lambda: win.send_text(hwnd, "안녕")):
+        assert code(call) == "kakao_not_responding"
+    assert not dialogs(world) and not sent(world) and cli.RETRY["kakao_not_responding"] == "wait"
+
+
+def test_export_all_cancels_a_save_dialog_that_does_not_answer():
+    for hung, failure in (({0x000C}, "save_dialog_unexpected"), ({0x00F5}, "export_timeout")):
+        win, world, hwnd, folder = saving()
+        world.hung = hung
+        assert code(lambda: win.export_all(hwnd, folder)) == failure
+        assert not dialogs(world) and list(folder.iterdir()) == []
+
+
+def test_send_file_cancels_a_picker_that_does_not_answer():
+    for hung, failure in (({0x000C}, "picker_unexpected"), ({0x00F5}, "file_dialog_not_found")):
+        win, world, hwnd, folder = saving()
+        world.hung = hung
+        assert code(lambda: win.send_file(hwnd, "C:\\a.txt")) == failure and not dialogs(world)
+        assert not [e for e in world.log if e[0] == "file_sent"]
 
 
 def test_export_all_names_its_file_as_the_sweep_expects():

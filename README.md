@@ -942,6 +942,7 @@ macOS에서 세 명령이 예외입니다. `send-file`은 파일을 클립보드
 | `tool_not_in_profile` | MCP 서버가 작은 도구 묶음(`--tools read`·`send`, `mcp_tools`)으로 떠 있음 | 그 도구가 필요하면 `--tools all`로 띄움 |
 | `leave_cap` | `leave-channels`가 `leave_channels_max`보다 많은 방을 나가려 함 | 다시 실행하거나 설정값을 올림 |
 | `experimental` | 실험 기능이 꺼져 있음 | 설정에 `"experimental": true`를 켜고 화면을 지켜보며 실행 |
+| `kakao_not_responding` | 윈도우: 카톡이 15초 동안 응답하지 않아 멈춤. 보낸 것 없음 | 카톡이 다시 움직일 때까지 기다리거나 다시 켠 뒤 실행 |
 | `focus_failed` | 다른 창이 끼어들어 멈춤. 입력하거나 누른 것 없음 | 그 창을 닫거나 내리고 한 번 더 실행 |
 | `paste_mismatch` | 붙여넣은 글이 다름. 보내지 않음 | 한 번 더 실행 |
 | `clipboard_has_non_text` | 클립보드에 이미지·파일이 있어 멈춤 | 클립보드를 비우거나 글자를 복사한 뒤 다시 |

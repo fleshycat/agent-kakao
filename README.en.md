@@ -665,6 +665,7 @@ Start with `agent-kakao status` (KakaoTalk version, open windows, unconfirmed se
 | `click_blocked` | macOS `full` / `photo`: the click target is covered, off the window or not in front, also after the chat was raised and the click tried once more, so nothing was clicked; uncover the chat window and run it again |
 | `screen_locked` | macOS: the screen is locked, or there is no GUI session (a login over SSH, the login window), so KakaoTalk's windows cannot be reached and nothing was done; unlock the Mac (or run in the desktop session), then run it again. Windows: the session is locked (or the secure desktop is up), so KakaoTalk cannot come to the front and nothing was sent or changed; unlock it, then run it again |
 | `no_accessibility` | give the app that runs the command the Accessibility permission (System Settings, Privacy & Security, Accessibility) and start it again |
+| `kakao_not_responding` | Windows: KakaoTalk did not answer for 15 s, so it stopped; nothing was sent. Wait until KakaoTalk responds (or restart it), then run it again |
 | `focus_failed` | another app came to the front, so nothing was typed or clicked; close or minimize it and run again |
 | `message_not_found` | `reply` / `react`: no loaded message fits `--to-text` (and `--sender`, `--date`, `--time`); `read` shows what is loaded, `history` loads more. Several fits is not an error: it comes back as `ambiguous` with `candidates` |
 | `reply_unavailable` | the message's menu offers no 답장 (open-chat rooms offer 댓글 instead); nothing was sent |

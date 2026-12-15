@@ -17,6 +17,7 @@ RETRY = {
     "paste_mismatch": "safe", "search_unavailable": "safe", "chat_tab_unavailable": "safe",
     "member_list_not_observed": "safe", "folder_reload_not_observed": "safe", "snapshot_changed": "safe",
     "rate_limited": "wait", "awaiting_reply": "wait", "busy": "wait", "screen_locked": "wait",
+    "kakao_not_responding": "wait",
 }
 # Commands that never touch the KakaoTalk UI, or that lock per step themselves (watch, wait, ask).
 NO_LOCK = {"skills", "files", "add", "remove", "allow-any", "search", "watch", "wait", "ask", "todos", "stats", "export",

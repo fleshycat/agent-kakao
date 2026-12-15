@@ -4,13 +4,16 @@ swapped for one on a fake window and temp folders; hooks and pip are stubbed."""
 import builtins
 import contextlib
 import importlib.util
+import io
 import json
+import os
 import subprocess
 import sys
 
-from fakes import ROOM, capture, json_values, room, run_all
+from fakes import FakeWin, ROOM, capture, json_values, room, run_all
 
 from agent_kakao import __version__, cli
+from agent_kakao.errors import KakaoError
 
 
 @contextlib.contextmanager
@@ -42,6 +45,132 @@ class FakeRun:
         if self.raises:
             raise self.raises
         return subprocess.CompletedProcess(cmd, self.returncode, self.stdout, b"pip says no")
+
+
+class BackgroundWin(FakeWin):
+    """The backend selects an existing window, then releases it even on failure."""
+    background_restore_failed = False
+    selections = 0
+    selected = False
+
+    @contextlib.contextmanager
+    def background_chat(self, title, guard):
+        assert not self.selected and title == ROOM["title"]
+        self.guard = guard
+        if self.locked():
+            raise KakaoError("screen_locked")
+        self.selections += 1
+        self.selected = True
+        try:
+            yield 1
+        finally:
+            self.selected = False
+
+    def read_raw(self, hwnd):
+        assert self.selected and hwnd == 1, "both the initial read and verification must use the pinned chat"
+        return super().read_raw(hwnd)
+
+
+def test_background_flag_covers_one_send_reply_or_reaction_under_the_ui_lock():
+    with room({"a": ROOM}, win=BackgroundWin()) as c:
+        c.win.lines = ["[상대] [09:01] hello"]
+        depths = []
+        send = c.win.send_text
+        c.win.send_text = lambda hwnd, text: (depths.append(c.b._lock_depth), send(hwnd, text))
+        rc, env, _ = main(c, "send", "a", "--stdin", "--op-id", "op", "--background-only", stdin="hi")
+        assert rc == 0 and env["data"]["verified"] and not c.win.selected
+        assert main(c, "send", "a", "hi", "--op-id", "op", "--background-only")[1]["data"]["duplicate_op"]
+        assert c.win.selections == 1 and c.win.sent == ["hi"]
+        rc, env, _ = main(c, "reply", "a", "yes", "--to-text", "hello", "--background-only")
+        assert rc == 0 and env["data"]["reply_to"]["text"] == "hello" and c.win.sent == ["hi", "yes"]
+        assert depths == [1, 1]
+        c.win.background_restore_failed = True
+        rc, env, _ = main(c, "react", "a", "--type", "check", "--to-text", "hello", "--background-only")
+        assert rc == 0 and env["data"]["verified"] and env["data"]["background_restore_failed"]
+        assert c.win.selections == 3 and not c.win.selected and not c.asked
+        assert main(c, "react", "a", "--remove", "--to-text", "hello", "--background-only")[1]["error"]["code"] == "invalid_args"
+        assert c.win.selections == 3
+
+
+def test_background_does_not_open_queue_or_fall_back_to_another_window():
+    with room({"a": {**ROOM, "queue_when_locked": True}}, win=BackgroundWin()) as c:
+        c.win.is_locked = True
+        assert main(c, "send", "a", "hi", "--background-only")[1]["error"]["code"] == "screen_locked"
+        assert not c.b.state().get("queue")
+        c.win.is_locked = False
+        c.win.openable.add(ROOM["title"])
+        for windows in ({}, {"방": [2]}, {"방": [1, 2]}):
+            c.win.chat_windows = lambda: windows
+            rc, env, _ = main(c, "send", "a", "hi", "--dry-run", "--background-only")
+            assert rc == 1 and env["error"]["code"] == "background_unavailable" and not c.win.selected
+        assert not c.win.calls and not c.win.sent
+
+
+def test_background_refuses_before_selecting_or_approving():
+    for cfg, settings, error in (
+        ({}, {"send_any": True}, "room_not_allowed"),
+        ({"a": ROOM}, {"send_enabled": False}, "send_disabled"),
+        ({"a": {**ROOM, "send": False}}, {}, "send_disabled"),
+        ({"a": ROOM}, {"safe_mode": "strict"}, "safe_mode"),
+        ({"a": ROOM}, {"defaults": {"approve": True}}, "background_unavailable"),
+    ):
+        with room(cfg, win=BackgroundWin(), **settings) as c:
+            for args in (("send", "a", "hi"), ("reply", "a", "ok", "--to-text", "hi"),
+                         ("react", "a", "--to-text", "hi", "--type", "check")):
+                assert main(c, *args, "--background-only")[1]["error"]["code"] == error
+            assert not c.win.selections and not c.win.calls and not c.asked
+    with room({"a": ROOM}) as c:
+        assert main(c, "send", "a", "hi", "--background-only")[1]["error"]["code"] == "background_unsupported"
+        assert not c.win.sent
+
+
+def test_background_rechecks_strict_mode_at_selection_and_config_at_the_button():
+    for args in (("send", "a", "hi"), ("reply", "a", "hi", "--to-text", "hello"),
+                 ("react", "a", "--to-text", "hello", "--type", "check")):
+        with room({"a": ROOM}, win=BackgroundWin()) as c:
+            safe = c.b._safe
+            def switch(action):
+                safe(action)
+                c.config(safe_mode="strict")
+            with stubbed(c.b, "_safe", switch):
+                assert main(c, *args, "--background-only")[1]["error"]["code"] == "safe_mode"
+            assert not c.win.selections and not c.win.sent
+
+    with room({"a": ROOM}, win=BackgroundWin()) as c:
+        def press(hwnd, text):
+            c.b.config_path.write_text("{", "utf-8")
+            c.win.guard()
+            raise AssertionError("must stop before pressing")
+        c.win.send_text = press
+        assert main(c, "send", "a", "hi", "--background-only")[1]["error"]["code"] == "background_unavailable"
+        assert not c.win.selected
+
+
+def test_background_rechecks_config_draft_and_send_result():
+    with room({"a": ROOM}, win=BackgroundWin()) as c:
+        assert main(c, "send", "a", "hi", "--background-only", "--dry-run")[1]["data"]["dry_run"]
+        c.win.draft = True
+        assert main(c, "send", "a", "hi", "--background-only")[1]["error"]["code"] == "input_not_empty"
+        c.win.draft = False
+        with stubbed(c.win, "check_input", lambda h: c.config(send_enabled=False)):
+            assert main(c, "send", "a", "hi", "--background-only")[1]["error"]["code"] == "background_unavailable"
+        assert not c.win.sent and not c.win.selected
+        c.config(send_enabled=True)
+        c.win.send_text = lambda hwnd, text: c.win.sent.append(text)  # no new bubble to verify
+        for _ in range(2):
+            assert main(c, "send", "a", "hi", "--op-id", "once", "--background-only")[1]["data"]["sent"] == "unknown"
+        assert c.win.sent == ["hi"] and not c.win.selected
+
+
+def test_background_restore_failure_is_reported_on_errors_too():
+    with room({"a": ROOM}, win=BackgroundWin()) as c:
+        c.win.background_restore_failed, c.win.draft = True, True
+        rc, env, _ = main(c, "send", "a", "hi", "--background-only")
+        assert rc == 1 and env["error"]["code"] == "input_not_empty" and env["error"]["background_restore_failed"]
+        assert c.win.selections == 1 and not c.win.selected and not c.win.sent
+        c.config(send_enabled=False)  # refused before any window was selected: nothing to restore
+        rc, env, _ = main(c, "send", "a", "hi", "--background-only")
+        assert env["error"]["code"] == "send_disabled" and "background_restore_failed" not in env["error"]
 
 
 # --- exit codes and the envelope ---
@@ -264,6 +393,118 @@ def test_init_writes_own_chat_and_switches():
         assert rc == 0 and cfg["rooms"]["me"] == {"title": "내 채팅", "send": True}
         assert cfg["send_enabled"] is True and cfg["files"] is True and cfg["safe_mode"] is False
         assert env["data"]["rooms"] == ["me"]
+
+
+class FakeGh:
+    """Stands in for cli.gh: records each call; the starred check answers `check`, the PUT answers `put_rc`."""
+
+    def __init__(self, check=(0, ""), put_rc=0, raises=None):
+        self.calls, self.check, self.put_rc, self.raises = [], check, put_rc, raises
+
+    def __call__(self, *args):
+        self.calls.append(args)
+        if self.raises:
+            raise self.raises
+        rc, err = (self.put_rc, "") if "PUT" in args else self.check
+        return subprocess.CompletedProcess(args, rc, "", err)
+
+
+NOT_STARRED = (1, "gh: Not Found (HTTP 404)")
+CHECK = ("api", "--hostname", "github.com", "user/starred/seunggabi/agent-kakao")  # github.com even when GH_HOST is set
+
+
+def run_init(c, gh, star="", tty=True, env=None):
+    """init with stdin a terminal (or not) and gh faked; returns (exit code, envelope, questions asked, stderr)."""
+    asked, errs, it = [], io.StringIO(), iter(["y", "", "y", "", "", "", "", star])  # the seven questions, then the star one
+
+    def fake_input(prompt=""):
+        asked.append(prompt)
+        answer = next(it, "")
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+    old = {k: os.environ.pop(k, None) for k in ("AGENT_KAKAO_NO_STAR",)}
+    os.environ.update(env or {})
+    try:
+        with stubbed(builtins, "input", fake_input), stubbed(cli, "gh", gh), stubbed(cli, "stdin_is_tty", lambda: tty), \
+                contextlib.redirect_stderr(errs):
+            rc, env_out, _ = main(c, "init")
+    finally:
+        for k in ("AGENT_KAKAO_NO_STAR",):
+            os.environ.pop(k, None)
+            if old[k] is not None:
+                os.environ[k] = old[k]
+    return rc, env_out, [q for q in asked if "Star" in q], errs.getvalue()
+
+
+def test_star_already_starred_is_silent_and_remembered():
+    with room({}, send_enabled=False) as c:
+        gh = FakeGh()
+        rc, env, star_q, err = run_init(c, gh)
+        assert rc == 0 and env["ok"] and not star_q and "star" not in err.lower()
+        assert gh.calls == [CHECK] and c.b.state()["star_offered"] is True
+        rc, _, star_q, _ = run_init(c, gh)
+        assert gh.calls == [CHECK], "the second init does not call gh again"
+
+
+def test_star_yes_stars_once():
+    with room({}, send_enabled=False) as c:
+        gh = FakeGh(NOT_STARRED)
+        rc, env, star_q, err = run_init(c, gh, star="y")
+        assert rc == 0 and len(star_q) == 1 and "Thank you" in err
+        assert [a for a in gh.calls if "PUT" in a] == [CHECK[:3] + ("-X", "PUT", CHECK[3])]
+        assert c.b.state()["star_offered"] is True
+
+
+def test_star_failed_put_prints_the_link():
+    with room({}, send_enabled=False) as c:
+        rc, _, star_q, err = run_init(c, FakeGh(NOT_STARRED, put_rc=1), star="y")
+        assert rc == 0 and len(star_q) == 1 and "https://github.com/seunggabi/agent-kakao" in err
+
+
+def test_star_enter_or_no_never_stars():
+    for answer in ("", "n", "no"):
+        with room({}, send_enabled=False) as c:
+            gh = FakeGh(NOT_STARRED)
+            rc, _, star_q, err = run_init(c, gh, star=answer)
+            assert rc == 0 and len(star_q) == 1 and not [a for a in gh.calls if "PUT" in a] and err.count("star") == 0
+            assert c.b.state()["star_offered"] is True
+
+
+def test_star_gh_missing_or_check_failing_prints_link_without_asking():
+    for gh in (FakeGh(raises=FileNotFoundError("gh")), FakeGh(check=(1, "gh: not logged in")),
+               FakeGh(raises=subprocess.TimeoutExpired("gh", 10))):
+        with room({}, send_enabled=False) as c:
+            rc, env, star_q, err = run_init(c, gh)
+            assert rc == 0 and env["ok"] and not star_q and "https://github.com/seunggabi/agent-kakao" in err
+            assert not [a for a in gh.calls if "PUT" in a] and c.b.state()["star_offered"] is True
+
+
+def test_star_ctrl_c_or_closed_input_at_the_question_is_a_no():
+    for answer in (KeyboardInterrupt(), EOFError()):
+        with room({}, send_enabled=False) as c:
+            gh = FakeGh(NOT_STARRED)
+            rc, env, star_q, _ = run_init(c, gh, star=answer)
+            assert rc == 0 and env["ok"] and len(star_q) == 1, "the config is saved: init still succeeds"
+            assert gh.calls == [CHECK] and c.b.state()["star_offered"] is True
+
+
+def test_star_unreadable_state_skips_the_offer_and_keeps_init_working():
+    with room({}, send_enabled=False) as c:
+        c.b.data.mkdir(parents=True, exist_ok=True)
+        (c.b.data / "state.json").write_text("{not json", "utf-8")
+        gh = FakeGh(NOT_STARRED)
+        rc, env, star_q, _ = run_init(c, gh, star="y")
+        assert rc == 0 and env["ok"] and gh.calls == [] and not star_q
+
+
+def test_star_off_switch_and_no_tty_do_nothing():
+    for kw in ({"env": {"AGENT_KAKAO_NO_STAR": "1"}}, {"tty": False}):
+        with room({}, send_enabled=False) as c:
+            gh = FakeGh(NOT_STARRED)
+            rc, env, star_q, err = run_init(c, gh, **kw)
+            assert rc == 0 and env["ok"] and gh.calls == [] and not star_q and err.count("star") == 0
+            assert "star_offered" not in c.b.state(), "not offered, so it may still be offered later"
 
 
 def test_skills_get_and_list():

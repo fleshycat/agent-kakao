@@ -317,7 +317,8 @@ button. A window that does not have this shape is not closed.
 - `AXShowMenu` on a message's text area returns at once and adds an `AXMenu` as a child of that text area.
   `AXCancel` on that menu closes it. A menu search must skip the menu bar, whose menus are always in the tree.
 - Items on your own message, by title: `찾아보기: …`, `… 번역`, `오려두기`, `복사하기`, `붙여넣기`, `공유…`, `대화 캡처`,
-  `모두에게서 삭제`, `나에게서만 삭제`, `수정`, `답장`, `리액션`, `공유`, `공지`, plus the person's own shortcuts. Match the
+  `모두에게서 삭제`, `나에게서만 삭제`, `수정`, `답장`, `리액션`, `태그`, `공유`, `공지`, plus the person's own shortcuts. In your own chat
+  (나와의 채팅) the menu has `답장` but no `리액션`. Match the
   exact title; two items are both called `공유`-something.
 - **Edit**: pressing `수정` fills the input with the original text, shows a static text `메시지 수정`, and swaps `전송`
   for a button titled `수정`. Two more things appear, and both matter when telling what is what: a button with an
@@ -340,6 +341,34 @@ button. A window that does not have this shape is not closed.
   Check after step 2 that exactly one box is ticked and that it is the target's. Check both sheet texts before
   step 4. `취소` backs out at either point. Selection mode rebuilds the rows, so the target's element is a new one:
   find it again as the last row with the same text.
+
+- **Reply**: pressing the menu's `답장` shows a static text `<name>에게 답장` (`나에게 답장` for your own message) above the
+  input, a button with an empty title whose **description** is `닫기`, an image described `답장`, and a read-only text
+  area straight under the window that previews the quoted message (the same place edit mode puts its preview).
+  `전송` stays (edit mode swaps it for `수정`); the input stays empty. `닫기` leaves the mode. Setting the input's
+  value and pressing `전송` sends the reply and the bar goes away. The menu opens on a message that is not the last one
+  too; a row outside the viewport is scrolled in first. An open-chat room observed had `리액션` and `댓글` but no `답장`.
+- **Reactions**: `리액션` (identifier `showReactionAction:`) is a plain item with no submenu. Pressing it opens an
+  `AXPopover` whose parent is the row's `AXCell`, about a second later: a search field, then an `AXList`
+  (`AXCollectionList`) of `AXSectionList`s described `최근 사용` (once you have used one) and `기본`; each cell is an
+  `AXGroup` holding one `AXButton` whose description names the kind: `사랑`, `엄지척`, `체크`, `웃음`, `놀라움`, `슬픔`,
+  then many more, some names repeated (several hearts are all `사랑`). `AXPress` on the button puts the reaction and
+  closes the popover; `AXCancel` on the popover closes it without choosing. For the picker and the who-reacted list, check
+  the target cell's direct children first (#85). If they show no popover yet, search from the table, since the
+  children can be late. Both paths require one popover with that cell as its `AXParent`.
+- **A message with reactions** grows (cell height 41 -> 70 for a one-line message) and gains two untitled, undescribed
+  24x24 buttons under the body: the left one opens the picker again, the right one opens a who-reacted popover (static
+  text `리액션`, one image per kind, a table with `N명` and then one row per person: a `프로필` button, the name, and
+  for yourself an image described `badge me`). The chips themselves (emoji and count) are drawn and are not in the AX
+  tree; a hit-test on a chip returns the cell.
+- Pressing a kind you already put there changes nothing. Another kind was added beside the first (observed in an
+  open-chat room: two kinds from one person). Taking a reaction off is a click on its chip: there is no AX action for
+  it, so `react --remove` posts one guarded real click 20 points left of the add button, only when the who-reacted
+  list shows one kind and one person, you.
+- **Covered window**: right after a room was opened, `AXShowMenu` on a message opened no menu; later it did.
+  `reply`/`react` therefore raise the window and retry once when the menu does not open. While KakaoTalk is
+  frontmost, keys a person types land in the chat's input box (two stray characters were seen during testing), so the
+  front is given back immediately after the click and nothing slow runs between activating and clicking.
 
 ### Chat list row menu, and opening a room
 

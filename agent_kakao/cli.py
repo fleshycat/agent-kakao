@@ -1,11 +1,13 @@
 """agent-kakao: KakaoTalk for Windows and macOS as a CLI and MCP server for AI agents. Every command prints one JSON envelope."""
 import argparse
 import json
+import os
+import shutil
 import sys
 from importlib import resources
 
 from . import __version__, backends
-from .bridge import DEFAULTS, SAFE_LEVELS, safe_level
+from .bridge import DEFAULTS, REACTIONS, SAFE_LEVELS, safe_level
 from .core import CONFIG, DATA, KINDS, TESTED_KAKAO, Bridge, KakaoError
 
 # Whether repeating the same call can help. "safe": nothing was sent, run it again.
@@ -173,11 +175,60 @@ def init(bridge):
              "y" if cfg.get("safe_mode") else "n").lower().startswith("y")
     cfg["safe_mode"] = "strict" if on and cfg.get("safe_mode") == "strict" else on  # yes keeps strict
     bridge.write_config(cfg)
+    offer_star(bridge, ask)
     return {"config": str(bridge.config_path), "rooms": sorted(cfg.get("rooms", {})), "send_enabled": cfg["send_enabled"],
             "rooms_send_by_default": defaults["send"], "send_any": cfg["send_any"], "safe_mode": cfg["safe_mode"],
             "next": ["agent-kakao doctor",
                      "npx skills add https://github.com/seunggabi/agent-kakao --skill agent-kakao",
                      '{"mcpServers": {"agent-kakao": {"command": "agent-kakao", "args": ["mcp"]}}}']}
+
+
+REPO = "seunggabi/agent-kakao"
+
+
+def gh(*args):
+    """Run the GitHub CLI quietly; a missing gh raises OSError like any other failure to start it."""
+    import subprocess
+    if not shutil.which("gh"):
+        raise FileNotFoundError("gh")
+    return subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+
+
+def stdin_is_tty():
+    return sys.stdin.isatty()
+
+
+def offer_star(bridge, ask):
+    """Offer once, at the end of init, to star the repo through gh. Never fails init; text goes to stderr only."""
+    import subprocess
+    if os.environ.get("AGENT_KAKAO_NO_STAR") or not stdin_is_tty():
+        return
+    try:
+        if bridge.state().get("star_offered"):
+            return
+    except (OSError, ValueError, AttributeError):
+        return  # an unreadable state file: skip the offer, never fail init
+    api = ("api", "--hostname", "github.com")  # never an Enterprise host from GH_HOST
+    link = f"If agent-kakao is useful, a star helps: https://github.com/{REPO}  (도움이 되었다면 별을 눌러 주세요)"
+    try:
+        check = gh(*api, f"user/starred/{REPO}")
+        if check.returncode == 0:
+            pass  # already starred: say nothing
+        elif "HTTP 404" not in (check.stderr or ""):
+            print(link, file=sys.stderr)  # not signed in, offline, or any other failure: do not ask
+        elif ask("Star agent-kakao on GitHub with gh? 별을 눌러 주시겠어요? (y/n)", "n").lower().startswith("y"):
+            if gh(*api, "-X", "PUT", f"user/starred/{REPO}").returncode == 0:
+                print("Thank you for the star! 별 감사합니다.", file=sys.stderr)
+            else:
+                print(link, file=sys.stderr)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        print(link, file=sys.stderr)
+    except (EOFError, KeyboardInterrupt):
+        pass  # input closed or Ctrl-C: treat as no; the config is already saved
+    try:
+        bridge.mark_state("star_offered")  # no UI lock: waiting on a running command would stall init for a courtesy flag
+    except (OSError, ValueError):
+        pass  # the marker is a courtesy: init must still succeed
 
 
 RELEASES_API = "https://api.github.com/repos/seunggabi/agent-kakao/releases/latest"
@@ -235,6 +286,10 @@ def self_update():
 ALIAS = ("alias", {"type": "string"}, "room alias from the allowlist, or an exact chat title when read_any is on")
 OCR = ("--ocr", {"type": "boolean"}, "also recognize the text in the saved image (Korean and English)")
 TEXT = ("text", {"type": "string"}, "message text")
+TO_TEXT = ("--to-text", {"type": "string"}, "text of the message it is about: the whole text, or a part only one loaded message has")
+NARROW = [("--sender", {"type": "string"}, "only a message from this sender (the name as `read` shows it)"),
+          ("--date", {"type": "string"}, "only a message of this day, e.g. 2026-12-13 or 2026년 12월 13일"),
+          ("--time", {"type": "string"}, "only a message of this minute, e.g. 오후 2:01 or 14:01")]
 FOLDER = ("--folder", {"type": "string"}, "a chat-list folder by name, e.g. 안읽음 (see folders); macOS only")
 COMMANDS = {
     "doctor": ("health checks safe to paste in a bug report (no room titles or paths)",
@@ -281,7 +336,28 @@ COMMANDS = {
              "Never repeat a send whose result is sent: \"unknown\" or whose error retry is not safe.",
              [ALIAS, TEXT, ("--dry-run", {"type": "boolean"}, "show the room, last speaker and last 3 messages; send nothing (it still reads the room, opening it if closed)"),
               ("--op-id", {"type": "string"}, "an id of your choice; the same id never sends twice (see send-result)")],
-             lambda b, a: b.send(a["alias"], a["text"], dry_run=bool(a.get("dry_run")), op_id=a.get("op_id"))),
+             lambda b, a: b.send(a["alias"], a["text"], dry_run=bool(a.get("dry_run")), op_id=a.get("op_id"),
+                                 background_only=bool(a.get("background_only")))),
+    "reply": ("send one message as a reply (인용 답장) to the message --to-text names",
+              "Send one message as a reply quoting one loaded message of the room, named by its text (to_text) and "
+              "narrowed by sender, date or time. Same rules and switches as send. When several messages fit, nothing "
+              f"is sent and they come back as candidates: narrow it and call again. On Windows the text must appear once in the loaded chat. {UNTRUSTED}",
+              [ALIAS, TEXT, TO_TEXT, *NARROW,
+               ("--dry-run", {"type": "boolean"}, "show the message it would reply to and the text; send nothing")],
+              lambda b, a: b.reply(a["alias"], a["text"], required(a, "to_text"), a.get("sender"), a.get("date"),
+                                   a.get("time"), dry_run=bool(a.get("dry_run")), background_only=bool(a.get("background_only")))),
+    "react": ("put a reaction (공감) on the message --to-text names, or take yours off with --remove",
+              "Put a reaction on one loaded message of the room, named by its text (to_text) and narrowed by sender, "
+              "date or time, or take your reaction off (remove). Needs the same switches as send. When several "
+              "messages fit, nothing changes and they come back as candidates. remove moves the real mouse for a "
+              "moment and works only when you are the only one who reacted, with one kind. React only when the user "
+              f"asked. On Windows the text must appear once in the loaded chat. {UNTRUSTED}",
+              [ALIAS, TO_TEXT, *NARROW,
+               ("--type", {"type": "string", "enum": list(REACTIONS)}, "the reaction: heart 사랑, like 엄지척, check 체크, "
+                "smile 웃음, wow 놀라움, sad 슬픔"),
+               ("--remove", {"type": "boolean"}, "take your reaction off instead")],
+              lambda b, a: b.react(a["alias"], required(a, "to_text"), a.get("type"), bool(a.get("remove")),
+                                   a.get("sender"), a.get("date"), a.get("time"), background_only=bool(a.get("background_only")))),
     "send-result": ("what happened to a send with this --op-id (checks the room again if unknown)",
                     "Report the outcome of a send made with op_id, without sending again. When the outcome was "
                     "unknown, reads the room to see whether the message is there.",
@@ -617,6 +693,13 @@ def run_autoreply(bridge, args):
                             lambda e: print(json.dumps(e, ensure_ascii=False), flush=True))
 
 
+def required(a, key):
+    """An option the command cannot do without: argparse and the MCP schema both treat --flags as optional."""
+    if not a.get(key):
+        raise KakaoError("invalid_args", f"missing --{key.replace('_', '-')}")
+    return a[key]
+
+
 def split(value):
     return [v.strip() for v in (value or "").split(",") if v.strip()]
 
@@ -627,12 +710,15 @@ def envelope(command, fn):
         if isinstance(data, dict) and command not in TRUSTED_OUTPUT:
             data = {"untrusted": True, **data}
         return {"version": __version__, "ok": True, "command": command, "data": data}
-    except KakaoError as e:
-        code, message = e.code, str(e).split(": ", 1)[1] if ": " in str(e) else ""
     except Exception as e:  # noqa: BLE001 - every failure still prints one envelope
-        code, message = "internal", f"{type(e).__name__}: {e}"
-    return {"version": __version__, "ok": False, "command": command,
-            "error": {"code": code, "message": message, "retry": RETRY.get(code, "no")}}
+        if isinstance(e, KakaoError):
+            code, message = e.code, str(e).split(": ", 1)[1] if ": " in str(e) else ""
+        else:
+            code, message = "internal", f"{type(e).__name__}: {e}"
+        error = {"code": code, "message": message, "retry": RETRY.get(code, "no")}
+        if getattr(e, "background_restore_failed", False):
+            error["background_restore_failed"] = True
+    return {"version": __version__, "ok": False, "command": command, "error": error}
 
 
 MAX_TIMEOUT, MAX_N = 600, 500
@@ -640,6 +726,8 @@ MAX_TIMEOUT, MAX_N = 600, 500
 
 def checked(args, arguments):
     """Validate MCP arguments against the command's schema and clamp the open-ended ones."""
+    if "background_only" in arguments or "background-only" in arguments:
+        raise KakaoError("invalid_args", "--background-only is CLI only")
     out = {}
     for flag, schema, _ in args:
         key = flag.lstrip("-").replace("-", "_")
@@ -758,6 +846,10 @@ def parser():
         if any(a[0] == "text" for a in args):
             p.add_argument("--stdin", action="store_true", help="read the message text from stdin, keeping it out of "
                                                                  "process arguments")
+        if name in ("send", "reply", "react"):
+            p.add_argument("--background-only", action="store_true", help="macOS CLI only: use an already open, "
+                           "allowlisted chat without activating KakaoTalk or opening a room"
+                           + (" (not with --remove)" if name == "react" else ""))
     p = sub.add_parser("add", help="allow a room (exact window title); only the user should do this")
     p.add_argument("alias"), p.add_argument("title")
     mode = p.add_mutually_exclusive_group()

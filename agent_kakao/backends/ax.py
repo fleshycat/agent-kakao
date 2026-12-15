@@ -339,9 +339,8 @@ def capture_allowed():
     return bool(_lib().CG.CGPreflightScreenCaptureAccess())
 
 
-def windows_of(pid):
-    """[(window number, (x, y, width, height))] of an app's ordinary windows on every Space, from the window server.
-    Titles are not read: the window server gives them only with the Screen Recording grant."""
+def _ordinary_windows(pid):
+    """This app's layer-zero windows from every Space, including covered windows."""
     L = _lib()
     ref = L.CG.CGWindowListCopyWindowInfo(0, 0)  # kCGWindowListOptionAll, no relative window
     if not ref:
@@ -350,10 +349,20 @@ def windows_of(pid):
         info = _py(ref)
     finally:
         _release(ref)
+    return [d for d in info if isinstance(d, dict) and d.get("kCGWindowOwnerPID") == pid
+            and d.get("kCGWindowLayer") == 0] if isinstance(info, list) else []
+
+
+def window_titles(pid):
+    """(title, on screen) for each ordinary window. Only available with Screen Recording. No pixels are read."""
+    return [(d.get("kCGWindowName"), bool(d.get("kCGWindowIsOnscreen"))) for d in _ordinary_windows(pid)]
+
+
+def windows_of(pid):
+    """[(window number, (x, y, width, height))] of an app's ordinary windows on every Space, from the window server.
+    Titles are not read: the window server gives them only with the Screen Recording grant."""
     out = []
-    for d in info if isinstance(info, list) else []:
-        if not isinstance(d, dict) or d.get("kCGWindowOwnerPID") != pid or d.get("kCGWindowLayer") != 0:
-            continue
+    for d in _ordinary_windows(pid):
         b, number = d.get("kCGWindowBounds"), d.get("kCGWindowNumber")
         if isinstance(b, dict) and isinstance(number, int) and all(isinstance(b.get(k), (int, float)) for k in ("X", "Y", "Width", "Height")):
             out.append((number, (b["X"], b["Y"], b["Width"], b["Height"])))

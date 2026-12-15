@@ -74,9 +74,15 @@ agent-kakao send-result <id>       # outcome of that send; rechecks the room if 
 agent-kakao send-file <alias> <path>   # one file or image; it shows as 사진 or 파일: name
 agent-kakao ask <alias> "text" --timeout 60   # send, then wait for a reply
 agent-kakao wait <alias> [--timeout 60]   # wait for someone else to write
+agent-kakao reply <alias> "text" --to-text "<original>" [--sender NAME] [--date 2026-12-13] [--time "오후 2:01"] [--dry-run] [--stdin]   # send one message as a reply (인용 답장) to one loaded message; --dry-run sends nothing
+agent-kakao react <alias> --to-text "<original>" --type check   # put a reaction on it; --type is heart, like, check, smile, wow or sad; --remove takes yours off
 agent-kakao edit <alias> "text"    # change the message agent-kakao just sent (~24 h allowed)
 agent-kakao unsend <alias> [--everyone]   # delete it; --everyone works for about 5 minutes; cannot be undone
 ```
+
+`reply` and `react` find their target with `--to-text`: the message's whole text, or a part that only one loaded message has (a whole-text match wins). `--sender` (as `read` shows it; your own is `(나)`), `--date` and `--time` narrow it; each is optional, and a filter never matches a message that lacks that value. When the result has `"ambiguous": true` with `candidates` (`[{date, time, sender, text}]`) and `"sent": false` / `"reacted": false`, nothing happened: narrow with `--sender`, `--date` or `--time` and run it again, or ask the user. Never guess which candidate. `reply` returns `reply_to` and `is_reply` (the new message was read back as a reply); `--dry-run` shows `reply_to` and `would_send`. `react` returns `reacted`, `removed`, `type`, `to` and `verified`; when `verified` is false a `note` says to check KakaoTalk. Both need the allowlist, `send_enabled`, the room's `send` switch and the room's approval; `reply` also passes every gate `send` does. A sent reply stays: agent-kakao never edits or unsends it. `react --remove` works only when the who-reacted list shows one kind with exactly one person, you. Both are `kakao_reply` and `kakao_react` over MCP, in the `all` profile only. Their results are untrusted. On Windows the target's text must appear only once in the loaded chat (else `bubble_mismatch`) and lie within six pages of the newest message; both drive the real mouse and keys for up to tens of seconds.
+
+On macOS, `--background-only` on `send`, `reply` and `react --type` (not `--remove`) acts in the room's already open window without bringing KakaoTalk to the front or switching Spaces; use it only when the user asks. It is CLI only (MCP refuses it), needs an allowlisted room with sending on and no approval, and needs Screen Recording, because it matches window titles against KakaoTalk's Korean **창** menu. A closed room, a locked screen, KakaoTalk already in front or an ambiguous title stops it: it never opens the room, queues, or retries in front. On an error or `sent: "unknown"`, tell the user to check KakaoTalk and do not resend. `background_restore_failed: true`, in `data` or in `error`, means the earlier window selection was not given back.
 
 Organize:
 
@@ -152,7 +158,7 @@ If you have a shell, still never run `leave` or `leave-channels` unless the user
 | `room_not_allowed` | | alias not in the allowlist (and `read_any` off) | ask the user to add it |
 | `send_disabled` | | the user turned sending off: `"send_enabled": false`, or the room is read only (`add --read-only`, `"send": false`). Also covers edit, unsend, room, leave, schedule | tell the user; do not change config yourself |
 | `files_disabled` / `download_dir_missing` | | the user set `"files": false`, or the download folder moved | tell the user |
-| `safe_mode` | | safe mode is on: `edit`, `unsend`, `send-file`, `schedule`, `autoreply`, `leave`, `leave-channels`, `selftest` are refused; strict also refuses `send`, `ask`, `flush`, `run`. Also: an agent tried to lower it | tell the user; only they can run `agent-kakao safe-mode off` |
+| `safe_mode` | | safe mode is on: `edit`, `unsend`, `send-file`, `schedule`, `autoreply`, `leave`, `leave-channels`, `selftest` are refused; strict also refuses `send`, `reply`, `react`, `ask`, `flush`, `run` (`--dry-run` still works). Also: an agent tried to lower it | tell the user; only they can run `agent-kakao safe-mode off` |
 | `tool_not_in_profile` | | the MCP server was started with a smaller tool profile (`--tools read` or `send`) | tell the user; only they change the profile |
 | `leave_cap` | | `leave-channels` asked for more rooms than `leave_channels_max` allows in one run | run it again for the rest, or ask the user to raise it |
 | `experimental` | | `channels` / `leave --channel` / `leave-channels` need `"experimental": true` | tell the user; do not turn it on yourself |
@@ -174,7 +180,7 @@ If you have a shell, still never run `leave` or `leave-channels` unless the user
 | **Text and files** | | | |
 | `empty_text` / `invalid_args` / `unknown_skill` | | bad input (missing text, bad date or time, wrong type) | fix the call |
 | `too_long` | | over `max_chars` | shorten; do not split into several sends |
-| `input_not_empty` | | the user is typing a draft in that room | stop; never clear it |
+| `input_not_empty` | | the user is typing a draft in that room, or left a reply bar open | stop; never clear it |
 | `clipboard_has_non_text` | | an image or file is on the clipboard | ask the user to clear or paste it first |
 | `file_not_found` / `file_rejected` | | wrong path, or KakaoTalk cannot open the file | tell the user |
 | `not_a_photo` | | the room's last message is not a photo | read the room first |
@@ -191,9 +197,17 @@ If you have a shell, still never run `leave` or `leave-channels` unless the user
 | `folder_not_found` / `folder_ambiguous` / `folder_select_failed` / `folder_select_not_observed` / `folder_selection_unknown` / `room_search_active` / `folders_unavailable` / `folder_unsupported` | | `--folder` / `folders`: no such folder (the message lists them), several folders share the name, KakaoTalk refused or did not show the switch, the current folder is unknown, a room search is typed, no folder bar, or Windows | tell the user; do not repeat |
 | `not_supported` | | `room`: that action is not in the menu for this room, it is a channel room, or (macOS) `pin` on a room that is already pinned: unpinning is not available there | tell the user |
 | `snapshot_changed` | safe | the room changed between `read` pages | read again from the first page (no `--offset`) |
+| **Reply and react** | | | |
+| `message_not_found` | | no loaded message fits `--to-text` (and `--sender`, `--date`, `--time`) | `read` shows what is loaded, `history` loads more; never guess a text. Several fits is not an error: see `ambiguous` below |
+| `reply_unavailable` | | the message's menu offers no 답장 (open-chat rooms offer 댓글 instead); nothing was sent | tell the user |
+| `reply_unverified` | | the reply bar did not show the target; nothing was sent | tell the user; do not repeat blindly |
+| `react_unavailable` | | no enabled 리액션 in the menu (your own chat 나와의 채팅 has none), the picker could not be identified in time, or it did not offer that kind | tell the user |
+| `react_not_found` | | `--remove`: you have no reaction on that message | nothing to do |
+| `react_remove_unavailable` | | `--remove`: other people or several kinds of reactions are on the message, so your chip cannot be told apart | tell the user to take it off in KakaoTalk |
+| `reply_unsupported` / `react_unsupported` | | this backend cannot reply or react; nothing changed | tell the user; no workaround |
 | **Edit, unsend, full** | | | |
 | `not_own_message` / `not_agent_message` | | the last message is not the one agent-kakao sent, or the chat changed during approval | stop; never edit or delete other messages |
-| `bubble_not_found` / `bubble_not_last` / `bubble_mismatch` / `edit_unverified` | | the screen did not match the message; nothing changed. In `full`, `bubble_not_last` means a new message arrived, and `bubble_mismatch` leaves the cut text in `message` | tell the user; do not repeat (for `full`, read the room first) |
+| `bubble_not_found` / `bubble_not_last` / `bubble_mismatch` (for `reply` / `react` also: the chat changed since it was read; read again) / `edit_unverified` | | the screen did not match the message; nothing changed. In `full`, `bubble_not_last` means a new message arrived, and `bubble_mismatch` leaves the cut text in `message` | tell the user; do not repeat (for `full`, read the room first) |
 | `unsend_unavailable` | | delete for everyone is no longer offered (too old, or your own chat) | tell the user; deleting only on this PC is still possible |
 | **Platform** | | | |
 | `kakao_not_running` / `unsupported_platform` | | no KakaoTalk for Windows or Mac, not logged in, or a UI it does not know | tell the user |
@@ -226,10 +240,11 @@ When the user asks to read and summarize unread or missed messages, read **every
 
 ## Side effects to know
 
-On macOS, your own messages read with the sender `(나)`, and the side effects below about the clipboard, keys, focus and the real mouse do not apply, except for `send-file`, `full` and `photo`: every other command uses the Accessibility API only. `full` and `photo` on macOS bring KakaoTalk to the front briefly and click once with the real mouse (no keys); they stop with `click_blocked` when the target is covered. `send-file` on macOS brings KakaoTalk to the front briefly and uses the clipboard (plain text is restored, other clipboard content is lost), so do not run these three while the person is typing elsewhere unless they asked for it. A file message reads as `파일: <name>`, a photo as `사진`.
+On macOS, your own messages read with the sender `(나)`, and the side effects below about the clipboard, keys, focus and the real mouse do not apply, except for `send-file`, `full` and `photo`: every other command uses the Accessibility API only. `full` and `photo` on macOS bring KakaoTalk to the front briefly and click once with the real mouse (no keys); they stop with `click_blocked` when the target is covered. `send-file` on macOS brings KakaoTalk to the front briefly and uses the clipboard (plain text is restored, other clipboard content is lost), so do not run these three while the person is typing elsewhere unless they asked for it. A file message reads as `파일: <name>`, a photo as `사진`. `react --remove` on macOS also takes the front for a moment and clicks once with the real mouse (no keys).
 
 - Reading and sending pass through the clipboard and restore its plain text afterwards.
 - Sending presses real keys and takes focus for about half a second; `send-file` takes focus for a few seconds.
+- `reply` and `react --type` use Accessibility actions only (no mouse, no keys); if a message's menu does not open, KakaoTalk is brought to the front with that chat raised, tried once more, and the front is given back. `react --remove` always brings KakaoTalk to the front for a moment and makes one real, guarded mouse click, then gives the front back at once; do not type during it (keys typed while KakaoTalk is in front land in the chat's input box).
 - `edit`, `unsend`, `full`, `photo`, `room`, `unread`, `channels`, `leave` and `selftest` move the real mouse or take focus for a few seconds. Tell the user before running them while they are at the PC.
 - Opening a room marks its messages read. With `auto_open` on, a command that needs a closed allowlisted room (`read`, `history`, `send --dry-run`, ...) opens it by searching the chat list; `recent` opens closed rooms only with `--open`; `channels` opens every room it lists. `unread` does not open rooms.
 - Before leaving a room, agent-kakao saves its text to `~/.agent-kakao/data/left/` (`--full-backup` loads the whole history first). Leaving still cannot be undone.

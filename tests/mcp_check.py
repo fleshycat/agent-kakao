@@ -9,13 +9,15 @@ from agent_kakao import cli, reference
 # Every CLI subcommand without an MCP description, derived from the parser and cli.COMMANDS.
 CLI_ONLY = {f"kakao_{n.replace('-', '_')}" for n in reference._subparsers()[0]
             if not (n in cli.COMMANDS and cli.COMMANDS[n][1])}
-# The tools/list of 1.1.0, before profiles existed. The default must keep serving exactly these.
+# The tools/list of 1.1.0, before profiles existed, plus the tools added since (reply, react). The default must keep
+# serving exactly these.
 BEFORE_PROFILES = {
     "kakao_doctor", "kakao_status", "kakao_rooms", "kakao_read", "kakao_history", "kakao_send", "kakao_send_result",
     "kakao_ask", "kakao_wait", "kakao_send_file", "kakao_schedule", "kakao_queue", "kakao_cancel", "kakao_edit",
     "kakao_unsend", "kakao_recent", "kakao_search", "kakao_missed", "kakao_todos", "kakao_stats", "kakao_export",
     "kakao_digest", "kakao_watch", "kakao_full", "kakao_screenshot", "kakao_style", "kakao_room", "kakao_photo",
-    "kakao_ocr", "kakao_unread", "kakao_folders", "kakao_members", "kakao_files", "kakao_safe_mode", "kakao_skills"}
+    "kakao_ocr", "kakao_unread", "kakao_folders", "kakao_members", "kakao_files", "kakao_safe_mode", "kakao_skills",
+    "kakao_reply", "kakao_react"}
 LIST = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
 
 
@@ -71,6 +73,14 @@ def test_every_tool_schema_requires_exactly_its_positionals():
             schema = tool["inputSchema"]
             assert schema["type"] == "object" and set(schema["required"]) <= set(schema["properties"]), tool["name"]
             assert all(not r.startswith("-") for r in schema["required"])
+
+
+def test_cli_background_request_is_never_silently_run_in_the_foreground_over_mcp():
+    with room({"a": ROOM}) as c:
+        replies, _ = serve(c, LIST, call(2, "kakao_send", {"alias": "a", "text": "hello", "background_only": True}))
+        for tool in replies[1]["result"]["tools"]:
+            assert "background_only" not in tool["inputSchema"]["properties"]
+        assert body(replies[2])["error"]["code"] == "invalid_args" and not c.win.sent
 
 
 def test_send_over_mcp_takes_the_lock_and_sends_once():
@@ -187,7 +197,8 @@ def test_profiles_list_only_their_tools_and_shrink_the_list():
             want = BEFORE_PROFILES if profile == "all" else {f"kakao_{n.replace('-', '_')}" for n in cli.PROFILES[profile]}
             assert names(replies) == want, profile
         assert len(cli.PROFILES["read"]) <= 17 and set(cli.PROFILES["read"]) < set(cli.PROFILES["send"])
-        assert not {"send", "ask", "edit", "unsend", "send-file", "schedule", "room"} & set(cli.PROFILES["read"])
+        assert not {"send", "ask", "edit", "unsend", "send-file", "schedule", "room", "reply", "react"} & set(cli.PROFILES["read"])
+        assert not {"edit", "unsend", "reply", "react"} & set(cli.PROFILES["send"]), "only in all"
         assert sizes["read"] < sizes["send"] < sizes["all"] and sizes["read"] * 2 < sizes["all"], sizes
 
 

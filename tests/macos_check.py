@@ -1629,13 +1629,14 @@ with tempfile.TemporaryDirectory() as tmp:
     out = fb.full("f")
     assert out["full"] is True and out["message"]["text"] == FULL and out["chars"] == len(FULL), out
 
-# Only newest_photo and open_full's targeting reach the real click.
+# Only newest_photo and open_full's targeting (through _click_last) and taking your own reaction off (_react_remove: the
+# reaction chip is drawn, not in the AX tree, so only a click reaches it) reach the real click.
 import ast  # noqa: E402
 tree_ = ast.parse((ROOT / "agent_kakao/backends/macos.py").read_text("utf-8"))
 clickers = {f.name for c in tree_.body if isinstance(c, ast.ClassDef) for f in c.body if isinstance(f, ast.FunctionDef)
             and any(isinstance(n, ast.Attribute) and n.attr == "click" and isinstance(n.value, ast.Name)
                     and n.value.id == "self" for n in ast.walk(f))}
-assert clickers == {"__init__", "_click_last"}, clickers
+assert clickers == {"__init__", "_click_last", "_react_remove"}, clickers
 callers = {f.name for c in tree_.body if isinstance(c, ast.ClassDef) for f in c.body if isinstance(f, ast.FunctionDef)
            and any(isinstance(n, ast.Attribute) and n.attr == "_click_last" for n in ast.walk(f))}
 assert callers == {"newest_photo", "_click_full_strip"}, callers
@@ -1777,5 +1778,489 @@ for locked_now, want in ((True, "screen_locked"), (False, "chat_tab_unavailable"
     assert code(lambda: shut._list_table(El("AXWindow", El("AXGroup")))) == want, want
     assert code(lambda: shut._main_window(El("AXApplication", AXMenuBar=None))) == want, want
 assert cli.RETRY["screen_locked"] == "wait"
+
+# --- reply (인용 답장) and reactions (공감), #71 ---
+assert tuple(mac.REACTION_KINDS) == mac.MacOS.REACTIONS, "the picker's kinds are what the backend offers"
+KIND_NAMES = list(mac.REACTION_KINDS.values())
+
+
+class ReplyRoom(Room):
+    """Room plus the message menu's 답장 (reply mode: `상대에게 답장` above the input, a read-only preview of the
+    quoted message straight under the window, a description-named 닫기; 전송 stays) and 리액션 (a picker popover under
+    the row's cell), and a reacted message's two buttons under its body: add, and who reacted (a popover)."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.menu_titles = [("답장", True), ("리액션", True), ("복사하기", True)]
+        self.reply_header = text("상대에게 답장")
+        self.reply_close = El("AXButton", AXTitle="", AXDescription="닫기", on={"AXPress": self._close_reply})
+        self.reply_preview = El("AXTextArea", AXValue="")
+        self.replying_to, self.replies, self.picked, self.who = None, [], [], None
+        self.on_reply = None  # what else happens when 답장 is pressed (a test's twist)
+
+    def cell_of(self, area):
+        return next(r.kids[0] for r in self.table.kids if r.kids[0].kids and r.kids[0].kids[0] is area)
+
+    def _item(self, area, item):
+        title = item.a["AXTitle"]
+        if title not in ("답장", "리액션"):
+            return super()._item(area, item)
+        area.kids[:] = [k for k in area.kids if k.a["AXRole"] != "AXMenu"]
+        self.pressed_items.append(title)
+        cell = self.cell_of(area)
+        if title == "답장":
+            self.replying_to = area
+            self.reply_preview.a["AXValue"] = area.a["AXValue"]
+            self.window.kids.extend([self.reply_header, self.reply_close, self.reply_preview])
+            if self.on_reply:
+                self.on_reply()
+            return
+        groups = [El("AXGroup", El("AXButton", AXDescription=name, on={"AXPress": lambda b, n=name: self._pick(cell, n)}))
+                  for name in KIND_NAMES + ["사랑"]]  # later cells repeat a name; the first is meant
+        self.picker = El("AXPopover", El("AXScrollArea", El("AXList", *groups, AXSubrole="AXSectionList",
+                                                            AXDescription="기본")),
+                         AXParent=cell, on={"AXCancel": lambda p: cell.kids.remove(p)})
+        cell.kids.append(self.picker)
+
+    def _close_reply(self, _=None):
+        for k in (self.reply_header, self.reply_close, self.reply_preview):
+            self.window.kids.remove(k)
+        self.replying_to = None  # the input keeps its text, as KakaoTalk's 닫기 does
+
+    def _press_send(self, el):
+        if self.replying_to is not None:
+            self.replies.append((self.replying_to.a["AXValue"], self.input.a["AXValue"]))
+            self._close_reply()
+        super()._press_send(el)
+
+    def react_buttons(self, area, people=1, kinds=1, me=True):
+        """Give the message the two reaction buttons, with who reacted: `people` of the first kind, `kinds` kinds."""
+        cell = self.cell_of(area)
+        x = area.pos[0]
+        cell.pos = (100, 0, self.W, 60)
+        self.who = {"people": people, "kinds": kinds, "me": me}
+        cell.kids[:] = [k for k in cell.kids if k.a["AXRole"] != "AXButton"]
+        cell.kids.extend([El("AXButton", frame=(x + 175, 32, 20, 20), on={"AXPress": lambda b: self._show_who(cell)}),
+                          El("AXButton", frame=(x + 150, 32, 20, 20))])  # who first: the backend sorts by x
+
+    def _pick(self, cell, name):
+        cell.kids.remove(self.picker)
+        self.picked.append(name)
+        self.react_buttons(cell.kids[0])
+
+    def _show_who(self, cell):
+        who = self.who
+        kinds = [El("AXGroup") for _ in range(who["kinds"])]
+        for g in kinds:
+            g.kids.append(El("AXImage", AXParent=g))
+        person = El("AXRow", text("나" if who["me"] else "상대"))  # one line of the list: name, and your badge
+        if who["me"]:
+            person.kids.append(El("AXImage", AXDescription="badge me", AXParent=person))
+        pop = El("AXPopover", text("리액션"), *kinds, El("AXGroup", text(f"{who['people']}명")), El("AXList", person),
+                 AXParent=cell)
+        pop.on["AXCancel"] = lambda p: cell.kids.remove(p)
+        cell.kids.append(pop)
+
+
+def target_of(win, h, text_, nth=1):
+    msgs = [m for m in parse(win.read_raw(h)) if messages.same_text(m["text"], text_)]
+    m = msgs[nth - 1]
+    return {"date": m["date"], "time": m["time"], "sender": m["sender"], "text": m["text"], "nth": nth, "of": len(msgs)}
+
+
+# --- background-only (#86) ---
+
+class BackgroundDesk:
+    """Two chats and the main window. The Window menu can select one without activating the app."""
+
+    def __init__(self, space=True, main=False):
+        self.first, self.chat = Room("처음"), ReplyRoom("모임", [("몇 시?", False)])
+        self.app = App(self.first, self.chat, space=space)
+        if main:
+            self.app.focused = self.app.main
+        self.before = self.app.focused
+        self.titles = [("처음", not space), ("모임", not space)]
+        self.menu = El("AXMenu")
+        self.app.el.a.update(AXFrontmost=False, AXMenuBar=El("AXMenuBar", El("AXMenuBarItem", self.menu, AXTitle="창")))
+        for name, window in [("처음", self.first.window), ("모임", self.chat.window), ("채팅", self.app.main)]:
+            self.menu.kids.append(El("AXMenuItem", AXTitle=name, AXEnabled=True,
+                                     on={"AXPress": lambda _, w=window: setattr(self.app, "focused", Same(w))}))
+        self.win = backend(self.app)
+        self.win.window_titles = lambda pid: self.titles
+        self.win.capture_allowed = lambda: True
+        self.win.front_pid = self.win.click = self.win.open_room = forbidden
+
+    def send(self):
+        with self.win.background_chat("모임") as hwnd:
+            self.win.send_text(hwnd, "안녕")
+
+
+def check_background():
+    for space, main in [(True, False), (True, True), (False, False)]:
+        d = BackgroundDesk(space, main)
+        d.send()
+        assert d.chat.send.done == ["AXPress"] and not d.first.send.done
+        assert d.app.focused == d.before and not d.win.background_restore_failed
+        assert [bool(i.done) for i in d.menu.kids] == [space and not main, space, main]
+        assert not d.app.el.sets and not d.chat.window.done and not d.first.window.done
+
+    for problem, expected in [("locked", "screen_locked"), ("front", "background_unavailable"),
+                              ("hidden", "background_unavailable"), ("missing grant", "no_screen_recording"),
+                              ("not open", "room_not_open"), ("duplicate title", "room_ambiguous"),
+                              ("duplicate item", "room_ambiguous"), ("other Space visible", "background_unavailable"),
+                              ("no restore", "background_unavailable"), ("menu missing", "background_unavailable")]:
+        d = BackgroundDesk()
+        if problem == "locked":
+            d.win.screen_locked = lambda: True
+        elif problem == "front":
+            d.app.el.a["AXFrontmost"] = True
+        elif problem == "hidden":
+            d.app.el.a["AXHidden"] = True
+        elif problem == "missing grant":
+            d.win.capture_allowed = lambda: False
+        elif problem == "not open":
+            d.titles.pop()
+            d.menu.kids.pop(1)
+        elif problem == "duplicate title":
+            d.app.focused = d.chat.window  # AX sees only this one, the other is behind it
+            d.titles.append(("모임", False))
+        elif problem == "duplicate item":
+            d.menu.kids.append(d.menu.kids[1])
+        elif problem == "other Space visible":
+            d.titles.append(("별도 창", True))
+        elif problem == "no restore":
+            d.menu.kids[0].a["AXEnabled"] = False
+        else:
+            d.app.el.a.pop("AXMenuBar")
+        assert code(d.send) == expected, problem
+        assert not d.chat.input.sets and not any(i.done for i in d.menu.kids), problem
+
+    d = BackgroundDesk()
+    with d.win.background_chat("모임") as hwnd:
+        target = target_of(d.win, hwnd, "몇 시?")
+        d.win.reply_text(hwnd, target, "세 시")
+        assert d.win.react(hwnd, target, "check") == {"verified": True}
+        assert code(lambda: d.win.react(hwnd, target, None)) == "background_unavailable"
+    assert d.chat.replies == [("몇 시?", "세 시")] and d.chat.picked == ["체크"] and d.app.focused == d.before
+
+    d = BackgroundDesk()
+    d.chat.last_area().on.clear()  # no menu. Even looking up the app to restore would call forbidden().
+    with d.win.background_chat("모임") as hwnd:
+        target = target_of(d.win, hwnd, "몇 시?")
+        assert code(lambda: d.win.reply_text(hwnd, target, "세 시")) == "menu_not_found"
+        assert code(lambda: d.win.react(hwnd, target, "check")) == "menu_not_found"
+    assert not d.chat.send.done and not d.app.el.sets and not d.chat.window.done
+
+    # The policy can change after the text was placed but before the button press.
+    d = BackgroundDesk()
+    def guard():
+        if d.chat.input.a.get("AXValue"):
+            raise KakaoError("background_unavailable")
+    with d.win.background_chat("모임", guard=guard) as hwnd:
+        assert code(lambda: d.win.send_text(hwnd, "안녕")) == "background_unavailable"
+    assert not d.chat.send.done and d.chat.input.a["AXValue"] == "" and d.app.focused == d.before
+
+    # The session locks while 전송 turns enabled. The caller gets the error and the box is cleared.
+    d = BackgroundDesk()
+    d.chat.send.a["AXEnabled"] = lambda: setattr(d.win, "screen_locked", lambda: True) or True
+    assert code(d.send) == "screen_locked" and not d.chat.send.done and d.chat.input.a["AXValue"] == ""
+    assert not d.menu.kids[0].done
+
+    # The app can stay inactive while a second chat with the same title appears or focus changes.
+    for duplicate in (True, False):
+        d = BackgroundDesk(space=False)
+        def changed():
+            if duplicate:
+                d.titles.append(("모임", False))
+            else:
+                d.app.focused = d.app.main
+            return True
+        d.chat.send.a["AXEnabled"] = changed
+        assert code(d.send) == "background_unavailable"
+        assert not d.chat.send.done and d.chat.input.a["AXValue"] == "" and not any(i.done for i in d.menu.kids)
+
+    # A person switches chats while a reply is prepared. Neither send nor restore over their choice.
+    d = BackgroundDesk()
+    d.chat.send.a["AXEnabled"] = lambda: setattr(d.app, "focused", d.app.main) or True
+    with d.win.background_chat("모임") as hwnd:
+        target = target_of(d.win, hwnd, "몇 시?")
+        assert code(lambda: d.win.reply_text(hwnd, target, "세 시")) == "background_unavailable"
+    assert not d.chat.send.done and not d.chat.replying_to and d.app.focused == d.app.main
+
+    d = BackgroundDesk()
+    original = d.chat._item
+
+    def take_over(area, item):
+        original(area, item)
+        d.app.el.a["AXFrontmost"] = True
+
+    d.chat._item = take_over
+    with d.win.background_chat("모임") as hwnd:
+        target = target_of(d.win, hwnd, "몇 시?")
+        assert code(lambda: d.win.react(hwnd, target, "check")) == "background_unavailable"
+    assert not d.chat.picked and not d.menu.kids[0].done
+
+    d = BackgroundDesk()
+    d.chat.input.a["AXValue"] = "초안"
+    assert code(d.send) == "input_not_empty" and d.app.focused == d.before
+    d.chat.input.a["AXValue"] = ""
+    d.menu.kids[0].on.clear()  # the restore press has no effect
+    d.send()
+    assert d.win.background_restore_failed and d.chat.send.done == ["AXPress"]
+    assert d.win._background is None
+
+
+check_background()
+
+
+rr = ReplyRoom("답장방", [("내일 회의 몇 시예요?", False, "오후 2:01"), ("네", True, "오후 2:02"), ("네", True, "오후 2:03"),
+                        ("네", True, "오후 2:04")])
+rclock = Clock()
+rapp = App(rr)
+rwin2 = backend(rapp, rclock)
+rh2 = rwin2.chat_windows()["답장방"][0]
+
+# build_transcript(owners=) gives each parsed message the row it came from, in order.
+rows_ = rwin2._rows(rh2.element, rr.table)
+owners_ = []
+parsed_ = parse(mac.build_transcript(rows_, owners=owners_)[0])
+assert len(parsed_) == len(owners_) == 4 and [o["body"] for o in owners_] == [m["text"] for m in parsed_], owners_
+assert [o["el"] for o in owners_] == [r.kids[0].kids[0] for r in rr.table.kids if r.kids[0].kids], "rows in table order"
+
+# _message_row: the nth of several identical messages, and bubble_mismatch when their count changed.
+areas_ = [r.kids[0].kids[0] for r in rr.table.kids if r.kids[0].kids]
+t2 = target_of(rwin2, rh2, "네", 2)
+assert t2["of"] == 3 and rwin2._message_row(rh2, t2, "was sent")[1]["el"] is areas_[2], "the second 네"
+assert rwin2._message_row(rh2, {**t2, "nth": 3}, "was sent")[1]["el"] is areas_[3]
+assert code(lambda: rwin2._message_row(rh2, {**t2, "of": 2}, "was sent")) == "bubble_mismatch"
+assert code(lambda: rwin2._message_row(rh2, {**t2, "nth": 4}, "was sent")) == "bubble_mismatch"
+assert code(lambda: rwin2._message_row(rh2, {**t2, "sender": "누구"}, "was sent")) == "bubble_mismatch"
+
+# _parts: reply mode only with its whole structure, never in edit mode.
+rr.menu_titles = [("답장", True)]
+assert not mac._parts(rr.window)["replying"]
+rr.window.kids.extend([rr.reply_header, rr.reply_close, rr.reply_preview])
+assert mac._parts(rr.window)["replying"] and mac._parts(rr.window)["previews"] == [rr.reply_preview]
+assert code(lambda: rwin2.check_input(rh2)) == "input_not_empty", "a send while replying would go out as the reply"
+for missing in (rr.reply_header, rr.reply_close, rr.reply_preview, rr.send):
+    at = rr.window.kids.index(missing)
+    rr.window.kids.remove(missing)
+    assert not (mac._parts(rr.window) or {}).get("replying"), f"replying without {missing.a}"
+    rr.window.kids.insert(at, missing)
+rr.window.kids[rr.window.kids.index(rr.reply_preview)] = El("AXScrollArea", rr.reply_preview)
+assert not (mac._parts(rr.window) or {}).get("replying"), "a text area inside a scroll area is no preview"
+rr.window.kids[-1] = rr.reply_preview
+rr.window.kids[rr.window.kids.index(rr.send)] = rr.edit_btn
+rr.window.kids.append(rr.banner)
+assert mac._parts(rr.window)["banner"] and not mac._parts(rr.window)["replying"], "edit mode is not reply mode"
+rr.window.kids[rr.window.kids.index(rr.edit_btn)] = rr.send
+for k in (rr.banner, rr.reply_header, rr.reply_close, rr.reply_preview):
+    rr.window.kids.remove(k)
+rr.header.kids.append(text("상대에게 답장"))  # a room or a person called that in the header
+assert not mac._parts(rr.window)["replying"]
+rr.header.kids.pop()
+rwin2.check_input(rh2)
+
+# reply_text: 답장 opens reply mode on the very message, the text goes in, 전송 is pressed.
+t0 = target_of(rwin2, rh2, "내일 회의 몇 시예요?")
+rwin2.reply_text(rh2, t0, "3시요")
+assert rr.replies == [("내일 회의 몇 시예요?", "3시요")] and rr.pressed_items[-1] == "답장", rr.replies
+assert rr.input.a["AXValue"] == "" and not mac._parts(rr.window)["replying"]
+assert rr.last_area().a["AXValue"] == "3시요"
+rwin2.reply_text(rh2, target_of(rwin2, rh2, "네", 3), "셋째")
+assert rr.replies[-1] == ("네", "셋째") and rr.replying_to is None
+# The reply bar previews another message: 닫기, nothing typed, and a draft that turned up is not ours to clear.
+rr.on_reply = lambda: (rr.reply_preview.a.update(AXValue="다른 글"), rr.input.a.update(AXValue="초안"))
+sent_before, rr.reply_close.done, rr.input.sets = len(rr.replies), [], []
+assert code(lambda: rwin2.reply_text(rh2, t0, "x")) == "reply_unverified"
+assert rr.reply_close.done == ["AXPress"] and rr.input.sets == [] and len(rr.replies) == sent_before
+assert rr.input.a["AXValue"] == "초안" and rr.replying_to is None, "닫기 pressed, the draft left alone"
+rr.on_reply, rr.input.a["AXValue"] = None, ""
+# 전송 stays disabled: 닫기, and only the text this call put there is cleared.
+rr.send.a["AXEnabled"] = False
+rr.reply_close.done, rr.input.sets = [], []
+assert code(lambda: rwin2.reply_text(rh2, t0, "못 보냄")) == "control_not_found"
+assert rr.reply_close.done == ["AXPress"] and rr.input.sets == [("AXValue", "못 보냄"), ("AXValue", "")]
+assert rr.send.done.count("AXPress") == 2 and len(rr.replies) == sent_before, "전송 was never pressed"
+rr.send.a["AXEnabled"] = lambda: bool(rr.input.a["AXValue"])
+# A person's draft in the box: refused before any menu opens.
+rr.input.a["AXValue"] = "초안"
+rr.pressed_items = []
+assert code(lambda: rwin2.reply_text(rh2, t0, "x")) == "input_not_empty" and rr.pressed_items == []
+rr.input.a["AXValue"] = ""
+# A menu without 답장 (your own chat has no 리액션 either): the menu is cancelled, nothing pressed.
+for titles, call, want in (([("복사하기", True)], lambda: rwin2.reply_text(rh2, t0, "x"), "reply_unavailable"),
+                           ([("답장", True)], lambda: rwin2.react(rh2, t0, "like"), "react_unavailable"),
+                           ([("리액션", False)], lambda: rwin2.react(rh2, t0, "like"), "react_unavailable")):
+    rr.menu_titles, rr.pressed_items = titles, []
+    assert code(call) == want, (titles, want)
+    assert rr.pressed_items == [] and rr.menu.done == ["AXCancel"], "menu cancelled, nothing pressed"
+rr.menu_titles = [("답장", True), ("리액션", True)]
+
+# _reaction_buttons: the two untitled buttons under the body, left to right; anything else is None.
+body_ = El("AXTextArea", frame=(160, 0, 200, 30))
+left_, right_ = El("AXButton", frame=(310, 32, 20, 20)), El("AXButton", frame=(335, 32, 20, 20))
+assert mac.MacOS._reaction_buttons({"el": body_, "cell": El("AXCell", body_, right_, left_)}) == (left_, right_)
+for extra in ([], [El("AXButton", frame=(360, 32, 20, 20))]):
+    kids_ = [body_, left_] + extra if not extra else [body_, left_, right_] + extra
+    assert mac.MacOS._reaction_buttons({"el": body_, "cell": El("AXCell", *kids_)}) is None, "not exactly two"
+beside = El("AXButton", frame=(365, 5, 20, 20))
+assert mac.MacOS._reaction_buttons({"el": body_, "cell": El("AXCell", body_, left_, beside)}) is None, "beside the body"
+named_ = El("AXButton", AXDescription="프로필", frame=(120, 32, 20, 20))
+assert mac.MacOS._reaction_buttons({"el": body_, "cell": El("AXCell", body_, named_, left_, right_)}) == (left_, right_)
+titled = El("AXButton", AXTitle="더보기", frame=(120, 32, 20, 20))
+assert mac.MacOS._reaction_buttons({"el": body_, "cell": El("AXCell", body_, titled, left_)}) is None
+assert mac.MacOS._reaction_buttons({"el": El("AXTextArea"), "cell": El("AXCell", left_, right_)}) is None, "no body frame"
+
+# react: 리액션, the picker under the cell, the first button of the kind; verified from who reacted.
+clicks = []
+rwin2.click = lambda *a, **k: clicks.append((a, k))
+rwin2.front_pid = lambda: 777
+t0 = target_of(rwin2, rh2, "내일 회의 몇 시예요?")
+assert rwin2.react(rh2, t0, "check") == {"verified": True} and rr.picked == ["체크"] and clicks == []
+assert rr.pressed_items[-1] == "리액션" and rr.picker not in rr.cell_of(areas_[0]).kids, "the picker closed"
+assert not [k for k in rr.cell_of(areas_[0]).kids if k.a["AXRole"] == "AXPopover"], "the who popover closed"
+assert rwin2.react(rh2, t0, "heart") == {"verified": True} and rr.picked[-1] == "사랑"
+assert code(lambda: rwin2.react(rh2, t0, "angry")) == "invalid_args"
+# A picker without that kind, or without its 기본 section: cancelled, nothing pressed.
+real_item = rr._item
+
+
+def no_check(area, item):
+    real_item(area, item)
+    if item.a["AXTitle"] == "리액션":
+        rr.picker.kids[0].kids[0].a["AXDescription"] = "최근"
+
+
+rr._item = no_check
+picked_before = list(rr.picked)
+assert code(lambda: rwin2.react(rh2, t0, "check")) == "react_unavailable" and rr.picked == picked_before
+assert not [k for k in rr.cell_of(areas_[0]).kids if k.a["AXRole"] == "AXPopover"], "the picker was cancelled"
+rr._item = real_item
+
+# In an inactive window the reverse table walk can find another message's popover first (#85).
+# The picker and the who-reacted list both belong to the target cell. Leave the other popover alone.
+rapp.el.a["AXFrontmost"] = False
+other_cell = rr.cell_of(areas_[1])
+other_pop = El("AXPopover", AXParent=other_cell)
+other_cell.kids.append(other_pop)
+assert rwin2.react(rh2, t0, "check") == {"verified": True} and rr.picked == picked_before + ["체크"]
+assert not rapp.el.sets and not rr.window.done and not clicks
+target_cell = rr.cell_of(areas_[0])
+assert not [k for k in target_cell.kids if k.a["AXRole"] == "AXPopover"]
+
+# A timeout before the choice is react_unavailable. A timeout reading who reacted after the choice
+# leaves the click unverified. Neither timeout cancels the other message's popover.
+def missing_picker(area, item):
+    real_item(area, item)
+    target_cell.kids.remove(rr.picker)
+
+
+rr._item = missing_picker
+picked_before = list(rr.picked)
+try:
+    rwin2.react(rh2, t0, "check")
+    raise AssertionError("missing picker accepted")
+except KakaoError as e:
+    assert e.code == "react_unavailable" and "picker" in str(e) and "timeout" in str(e)
+assert rr.picked == picked_before and not other_pop.done
+rr._item = real_item
+rr._show_who = lambda cell: None
+assert rwin2.react(rh2, t0, "like") == {"verified": False} and rr.picked == picked_before + ["엄지척"]
+del rr._show_who
+assert not other_pop.done and not clicks
+other_cell.kids.remove(other_pop)
+
+# The cell's children can also be late: a fresh handle in the table sees the popover first.
+late_cell = Same(target_cell)
+late_cell.children = lambda: []
+late_row = {"cell": late_cell}
+late_pop = El("AXPopover", AXParent=target_cell)
+target_cell.kids.append(late_pop)
+assert rwin2._row_popover(rh2, late_row) == late_pop
+target_cell.kids.append(El("AXPopover", AXParent=target_cell))
+assert rwin2._row_popover(rh2, late_row) is None
+target_cell.kids.pop()
+
+# A direct mismatch, multiple candidates or an AX error must never fall back to the valid table result.
+rwin2._popovers = forbidden
+for direct in ([other_pop], [late_pop, late_pop], [El("AXPopover", fail={"AXParent": -25200})],
+               [El("AXPopover", fail={"AXRole": -25202})]):
+    late_cell.children = lambda: direct
+    assert rwin2._row_popover(rh2, late_row) is None
+late_cell.children = lambda: (_ for _ in ()).throw(AXFailure(-25200, "AXChildren"))
+assert rwin2._row_popover(rh2, late_row) is None
+del rwin2._popovers
+target_cell.kids.remove(late_pop)
+
+# After a timeout nothing was identified, but a picker that is plainly the cell's is still cancelled: here the
+# cell's children are late and another row has a popover, so the table holds two. The other row's popover and one
+# whose AXParent cannot be read stay open.
+late_cell.children = lambda: []
+late_pop = El("AXPopover", AXParent=target_cell)
+blind_pop = El("AXPopover", fail={"AXParent": -25202})
+target_cell.kids.extend([late_pop, blind_pop])
+other_cell.kids.append(other_pop)
+assert rwin2._row_popover(rh2, late_row) is None
+rwin2._cancel_row_popover(rh2, late_row)
+assert late_pop.done == ["AXCancel"] and not other_pop.done and not blind_pop.done
+target_cell.kids.remove(late_pop)
+target_cell.kids.remove(blind_pop)
+other_cell.kids.remove(other_pop)
+
+
+# Two pickers under the target cell: neither is the one, so react times out, and both are cancelled.
+def two_pickers(area, item):
+    real_item(area, item)
+    extra = El("AXPopover", AXParent=target_cell, on={"AXCancel": lambda p: target_cell.kids.remove(p)})
+    target_cell.kids.append(extra)
+
+
+rr._item = two_pickers
+picked_before = list(rr.picked)
+assert code(lambda: rwin2.react(rh2, t0, "check")) == "react_unavailable" and rr.picked == picked_before
+assert not [k for k in target_cell.kids if k.a["AXRole"] == "AXPopover"], "both pickers were cancelled"
+rr._item = real_item
+
+# A picker that changes owner between discovery and the final row check must not be pressed or cancelled.
+def moved_picker(area, item):
+    real_item(area, item)
+    rr.picker.a["before"] = lambda: rr.picker.a.update(AXParent=other_cell)
+
+
+rr._item = moved_picker
+picked_before = list(rr.picked)
+assert code(lambda: rwin2.react(rh2, t0, "check")) == "bubble_mismatch"
+assert rr.picked == picked_before and not rr.picker.done
+target_cell.kids.remove(rr.picker)
+rr._item = real_item
+
+# react remove: one kind, one person, you: one real click on the cell, left of the add button; gone afterwards.
+cell0 = rr.cell_of(areas_[0])
+
+
+def chip_click(app, window, cell, count, where, locked):
+    clicks.append((cell, count, where))
+    cell.kids[:] = [k for k in cell.kids if k.a["AXRole"] != "AXButton"]
+
+
+rwin2.click = chip_click
+assert rwin2.react(rh2, t0, None) == {"verified": True}
+(clicked, count_, where_), = clicks
+assert clicked is cell0 and count_ == 1 and 0 < where_[0] < 1 and 0 < where_[1] < 1, clicks
+assert where_[0] == (areas_[0].pos[0] + 150 - mac.CHIP_DX - 100) / rr.W, "just left of the add button"
+# Refused, with no click: nothing on it, other people, several kinds, or not yours.
+for setup, want in ((lambda: None, "react_not_found"),
+                    (lambda: rr.react_buttons(areas_[0], people=2), "react_remove_unavailable"),
+                    (lambda: rr.react_buttons(areas_[0], kinds=2), "react_remove_unavailable"),
+                    (lambda: rr.react_buttons(areas_[0], me=False), "react_not_found")):
+    clicks.clear()
+    setup()
+    assert code(lambda: rwin2.react(rh2, t0, None)) == want, want
+    assert clicks == [], f"{want}: clicked"
+    assert not [k for k in cell0.kids if k.a["AXRole"] == "AXPopover"], "the who popover was closed"
+rr.react_buttons(areas_[0])
+rr.cell_of(areas_[0]).kids[-2].on["AXPress"] = lambda b: None  # the who popover never comes up
+assert code(lambda: rwin2.react(rh2, t0, None)) == "react_remove_unavailable" and clicks == []
 
 print("agent-kakao macos check ok")

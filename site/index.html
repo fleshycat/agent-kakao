@@ -78,7 +78,7 @@
         </div>
         <div class="oneliner">
           <span class="dollar" aria-hidden="true">$</span>
-          <code id="hero-cmd">pipx install https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.3.0.tar.gz</code>
+          <code id="hero-cmd">pipx install https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.6.0.tar.gz</code>
           <button class="copy" type="button" data-copy="hero-cmd" aria-label="설치 명령 복사">복사</button>
         </div>
       </div>
@@ -125,7 +125,7 @@
       <div class="does">
         <div><h3>읽기와 따라잡기</h3><p>read · history · full · recent<br>missed · unread · digest · todos</p></div>
         <div><h3>검색과 기록</h3><p>search --rank · stats<br>export · style</p></div>
-        <div><h3>보내기</h3><p>send --dry-run · send-file<br>ask · edit · unsend · schedule</p></div>
+        <div><h3>보내기</h3><p>send --dry-run · send-file<br>ask · reply · react · edit · unsend · schedule</p></div>
         <div><h3>자동화와 정리</h3><p>watch · autoreply<br>room · leave · doctor · selftest</p></div>
       </div>
       <p class="fine"><strong>v1.1.0부터:</strong> 단체방 대화상대 <code>members</code>와 대화 목록 폴더 <code>folders</code>(macOS), <code>screenshot --ocr</code>·<code>photo --ocr</code>와 <code>ocr</code>로 이미지 속 글자 읽기, <code>watch --ndjson</code>·<code>--webhook</code>으로 실시간 이벤트 받기.</p>
@@ -167,21 +167,21 @@
           <span class="os">Windows</span>
           <h3>PowerShell 한 줄</h3>
           <p>pipx나 pip로 설치하고 <code>PATH</code>를 고친 뒤 <code>doctor</code>를 실행합니다.</p>
-          <pre class="code" id="i-ps">irm https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.3.0/install.ps1 | iex</pre>
+          <pre class="code" id="i-ps">irm https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.6.0/install.ps1 | iex</pre>
         </div>
         <div class="card">
           <span class="os">Windows · macOS</span>
           <h3>pip · pipx</h3>
           <p>직접 설치할 때. pipx는 PATH 문제가 적습니다.</p>
-          <pre class="code">pipx install https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.3.0.tar.gz
+          <pre class="code">pipx install https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.6.0.tar.gz
 <span class="c"># 또는</span>
-pip install &quot;agent-kakao @ https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.3.0.tar.gz&quot;</pre>
+pip install &quot;agent-kakao @ https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.6.0.tar.gz&quot;</pre>
         </div>
         <div class="card">
           <span class="os">Windows · macOS</span>
           <h3>uvx</h3>
           <p>설치하지 않고 MCP 서버만 띄울 때.</p>
-          <pre class="code">uvx --from https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.3.0.tar.gz agent-kakao mcp</pre>
+          <pre class="code">uvx --from https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.6.0.tar.gz agent-kakao mcp</pre>
         </div>
       </div>
       <div class="after">

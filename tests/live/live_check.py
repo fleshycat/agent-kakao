@@ -62,17 +62,19 @@ SELF, TESTER = "me", "tester"
 OWN_SENDER = "(나)"  # how the macOS backend names your own messages (backends/macos.py)
 # Commands that send, or change a chat or the chat list. --no-send refuses them (send --dry-run stays allowed).
 MUTATING = {"send", "send-file", "ask", "edit", "unsend", "schedule", "flush", "run", "autoreply", "selftest", "room",
-            "leave", "leave-channels", "channels"}
-TEXT_SENDS = {"send", "ask", "edit", "schedule"}
+            "leave", "leave-channels", "channels", "reply", "react"}
+TEXT_SENDS = {"send", "ask", "edit", "schedule", "reply"}
 NEEDS = {  # capability preflight: `<command> --help` must mention each of these (an old install lacks them)
     "read": ["--snapshot", "--offset", "--with-quotes"],
     "watch": ["--ndjson", "--webhook-secret", "--cursor"], "mcp": ["--tools"],
     "safe-mode": ["strict"], "rooms": ["--folder"], "members": ["alias"], "folders": ["folders"],
-    "screenshot": ["--ocr"], "photo": ["--ocr"],
+    "screenshot": ["--ocr"], "photo": ["--ocr"], "reply": ["--to-text"], "react": ["--remove"],
 }
 # Everything the CLI offers that this suite does not run, and why. --self-check fails when a command or option of
 # agent_kakao/cli.py is neither covered by a step nor listed here.
 SKIPS = {
+    **{f"{cmd} --background-only": "needs a second macOS Space and an observer for focus changes (docs/LIVE_TESTS.md)"
+       for cmd in ("send", "reply", "react")},
     "leave": "destructive: leaves a room for good",
     "leave --channel": "destructive", "leave --yes": "destructive", "leave --full-backup": "destructive",
     "leave-channels": "destructive: leaves channel rooms for good",
@@ -425,6 +427,7 @@ class Suite:
         self.send_times = []
         self.pending = {SELF: None, TESTER: None}  # the suite's last own text per room that unsend may still remove
         self.left_files = 0
+        self.left_replies = 0  # messages of the reply step: a reply is never unsent, and what it quotes is not the last
         self.tester_sends = 0
         self.tester_ok = False  # validated 1:1 room
         self.tester_go = False  # set once the tester room (auto-detected tester/테스터, or --tester) is validated
@@ -1202,6 +1205,8 @@ MCP_SKIPPED = {
     "kakao_send_file": "sends a file: covered by the send_files step", "kakao_schedule": "covered by the schedule step",
     "kakao_edit": "covered by edit_unsend", "kakao_unsend": "covered by edit_unsend", "kakao_room": "toggles the room",
     "kakao_ask": "needs the tester (tester_ask)", "kakao_wait": "needs the tester (tester_watch)",
+    "kakao_reply": "sends a reply: covered by the reply step",
+    "kakao_react": "changes a message: covered by reply (self chat) and tester_edit_unsend",
 }
 
 
@@ -1316,6 +1321,38 @@ def step_edit_unsend(s):
         s.tidy(SELF)
 
 
+
+
+@step("send", ["reply", "reply --to-text", "reply --sender", "reply --date", "reply --time", "reply --dry-run",
+               "reply --stdin"])
+def step_reply(s):
+    """A reply to the suite's own message, after a dry run. agent-kakao never edits or unsends a reply
+    (bubble_is_reply), and the message it quotes is no longer the last one, so both stay in your own chat: counted in
+    left_replies and reported by cleanup. The later steps send and unsend their own last message, so a reply above
+    it is no obstacle. react: your own chat's message menu has no 리액션, so it answers react_unavailable here;
+    tester_edit_unsend puts a reaction on and takes it off. On Windows a reply does not read back as one (is_reply
+    is None: the quote is drawn), and the target's text must be unique in the chat, which the suite's texts are."""
+    try:
+        text, _ = s.send_text(SELF, "reply target")
+        msg = s.last_messages(SELF, 3)[-1]
+        assert msg["text"] == text, "read: the reply target is not the last message"
+        s.pace(SELF)  # a dry run passes the same send gates (min_interval_s)
+        dry = s.ok("reply", SELF, s.text("reply dry run"), "--to-text", text, "--dry-run")
+        assert dry["sent"] is False and dry["reply_to"]["text"] == text, "reply --dry-run: sent, or the wrong message"
+        reply = s.text("reply")
+        s.err("react_unavailable", "react", SELF, "--to-text", text, "--type", "check")
+        narrow = [x for k in ("sender", "date", "time") if msg.get(k) for x in (f"--{k}", msg[k])]
+        data = s.ok("reply", SELF, "--stdin", "--to-text", text, *narrow, stdin=reply)
+        if data.get("sent") is not False:  # from here on nothing of this step can be unsent
+            s.pending[SELF] = None
+            s.left_replies += 2
+        assert data["sent"] is True and data["verified"] is True, f"reply: sent={data.get('sent')!r}"
+        assert data["is_reply"] is (None if sys.platform == "win32" else True), "reply: is_reply"
+        assert data["reply_to"]["text"] == text, "reply: it quotes another message"
+        assert s.last_messages(SELF, 2)[-1]["text"] == reply, "read: the reply is not the last message"
+        return {"narrowed_by": narrow[::2]}
+    finally:
+        s.tidy(SELF)
 
 
 @step("send", ["full"])
@@ -1574,7 +1611,7 @@ def tester_messages(s):
         "auto": f"{head} 3/6] {copy}. 보내면 자동 응답이 하나 와요",
         "auto_copy": f"auto {d}",
         "autoreply": f"{head} 자동응답] 자동 응답 확인 {d}. 답장 필요 없음",
-        "edit": f"{head} 4/6] 이 메시지는 곧 수정된 뒤 삭제됩니다. 답장 필요 없음",
+        "edit": f"{head} 4/6] 이 메시지에는 체크 공감이 잠깐 붙었다 떨어질 수 있고, 곧 수정된 뒤 삭제됩니다. 답장 필요 없음",
         "media": f"{head} 5/6] 지금 이 방에 사진 한 장만 보내 주세요 ({limit}초 안에). 복사할 말풍선은 없어요",
         "file": f"{head} 6/6] 이제 아무 파일 하나만 보내 주세요 ({limit}초 안에). 복사할 말풍선은 없어요",
     }
@@ -1736,10 +1773,25 @@ def step_tester_rooms(s):
     return {"recent_keys": len(data.get("rooms", data))}
 
 
-@step("tester", ["edit", "unsend --everyone"])
+@step("tester", ["edit", "unsend --everyone", "react", "react --to-text", "react --type", "react --remove",
+                 "react --sender", "react --date", "react --time"])
 def step_tester_edit_unsend(s):
+    """Before the edit, a reaction (체크) goes on the suite's own instruction and comes off again: your own chat has
+    no reactions, and taking one off needs you to be the only one who reacted, which holds for the suite's message."""
     need_go(s)
     text = tell_tester(s, "edit")
+    msg = next((m for m in reversed(s.last_messages(TESTER, 5)) if m["text"] == text), None)
+    assert msg is not None, "read: the instruction just sent is not among the last messages"
+    narrow = [x for k in ("sender", "date", "time") if msg.get(k) for x in (f"--{k}", msg[k])]
+    if sys.platform == "win32":
+        s.err("react_unsupported", "react", TESTER, "--to-text", text, "--type", "check", *narrow)
+    else:
+        on = s.ok("react", TESTER, "--to-text", text, "--type", "check", *narrow)
+        assert on["reacted"] is True and on["verified"] is True and on["type"] == "check", \
+            f"react: reacted={on.get('reacted')!r} verified={on.get('verified')!r}"
+        off = s.ok("react", TESTER, "--to-text", text, "--remove", *narrow)
+        assert off["removed"] is True and off["verified"] is True, \
+            f"react --remove: removed={off.get('removed')!r} verified={off.get('verified')!r}"
     time.sleep(1)
     out = s.run("edit", TESTER, "--stdin", stdin=text + " (수정됨)")
     if not out["ok"] and out["error"]["code"] == "not_own_message":
@@ -2082,6 +2134,46 @@ def windows_self_check():
         sys.platform = saved_platform
     assert ["folders"] in ran and ["rooms", "--folder", "안읽음"] in ran and ["room", SELF, "read"] in ran, ran
     assert not [a for a in ran if a[0] == "room" and "mute" in a], "Windows: mute was pressed"
+    # the reply step against canned answers: both replies with every filter read off the target and leave both
+    # messages (counted), never trying to unsend a reply; Windows cannot tell a reply when reading (is_reply None)
+    for platform in ("win32", "darwin"):
+        rs = Suite(parse_args(["--self-title", "Me"]))
+        rs.pace = lambda alias=SELF: None
+        said, shown = [], []
+
+        def answer(*argv, stdin=None, refused=False, platform=platform):
+            argv = [str(a) for a in argv]
+            said.append(argv)
+            to = argv[argv.index("--to-text") + 1] if "--to-text" in argv else None
+            if argv[0] == "send":
+                shown.append(stdin)
+                return {"ok": True, "data": {"sent": True, "verified": True}}
+            if argv[0] == "read":
+                return {"ok": True, "data": {"messages": [{"sender": OWN_SENDER, "date": "2026년 12월 13일",
+                                                           "time": "오후 2:01", "text": shown[-1]}]}}
+            if argv[0] == "unsend":
+                return {"ok": True, "data": {"deleted": True}}
+            if argv[0] == "reply" and "--dry-run" in argv:
+                return {"ok": True, "data": {"dry_run": True, "sent": False, "reply_to": {"text": to}}}
+            if argv[0] == "react":
+                return {"ok": False, "error": {"code": "react_unavailable"}}
+            shown.append(stdin)
+            return {"ok": True, "data": {"sent": True, "verified": True, "is_reply": platform != "win32" or None,
+                                         "reply_to": {"text": to}}}
+        rs.run = answer
+        sys.platform = platform
+        try:
+            try:
+                got = step_reply(rs)
+            except Skip as e:
+                got = str(e)
+        finally:
+            sys.platform = saved_platform
+        assert rs.pending[SELF] is None, (platform, rs.pending)
+        replies = [a for a in said if a[0] == "reply" and "--dry-run" not in a]
+        assert got == {"narrowed_by": ["--sender", "--date", "--time"]} and rs.left_replies == 2, (got, rs.left_replies)
+        assert ["unsend", SELF] not in said and replies[0][-6:] == ["--sender", OWN_SENDER, "--date", "2026년 12월 13일",
+                                                                   "--time", "오후 2:01"], said
     # the MCP client reads answers on a thread (select() cannot wait on a pipe on Windows), skipping notifications
     server = ("import json, sys\n"
               "for line in sys.stdin:\n"
@@ -2172,11 +2264,19 @@ def self_check():
         except Refused:
             continue
         raise AssertionError(f"--no-send did not refuse {argv}")
+    for argv in (["reply", SELF, "x", "--to-text", "y"], ["react", SELF, "--to-text", "y", "--type", "check"]):
+        try:
+            fake.guard(argv, None)
+        except Refused:
+            continue
+        raise AssertionError(f"--no-send did not refuse {argv}")
     fake.guard(["send", SELF, "x", "--dry-run"], None)
+    fake.guard(["reply", SELF, "x", "--to-text", "y", "--dry-run"], None)
     live = Suite(parse_args(["--tester", "Kim"]))
     live.tester_ok = live.tester_go = True
     for argv, stdin in ((["send", TESTER, "hello"], None), (["ask", TESTER, "--stdin"], "hello"),
-                        (["send-file", TESTER, "/tmp/a.png"], None)):
+                        (["send-file", TESTER, "/tmp/a.png"], None), (["reply", TESTER, "hello", "--to-text", "x"], None),
+                        (["reply", TESTER, "--stdin", "--to-text", "x"], "hello")):
         try:
             live.guard(argv, stdin)
         except Refused:
@@ -2643,6 +2743,9 @@ def cleanup(s):
         s.leftovers.append(f"{SELF}: mute is still not back to how it was; check the own chat's notifications by hand")
     if s.left_files:
         s.leftovers.append(f"{SELF}: {s.left_files} file/photo messages stay (agent-kakao unsends text only)")
+    if s.left_replies:
+        s.leftovers.append(f"{SELF}: {s.left_replies} messages of the reply step stay (agent-kakao never unsends a reply, "
+                           "and the message it quotes is no longer the last)")
     if s.tester_title and TESTER in s.config().get("rooms", {}):
         attempt("tester send off", lambda: s.set_tester_send(False))
         attempt("remove tester", lambda: s.ok("remove", TESTER))

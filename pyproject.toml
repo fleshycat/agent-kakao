@@ -4,13 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-kakao"
-version = "1.3.0"
+version = "1.6.0"
 description = "KakaoTalk for Windows and macOS as a CLI and MCP server for AI agents, with allowlisted rooms and send limits"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES"]
 requires-python = ">=3.11"
-keywords = ["kakaotalk", "mcp", "ai-agent", "windows", "macos", "automation"]
+keywords = ["kakaotalk", "kakao", "mcp", "mcp-server", "model-context-protocol", "ai-agent", "claude", "windows", "macos", "automation"]
+
+[project.urls]
+Homepage = "https://seunggabi.github.io/agent-kakao/"
+Repository = "https://github.com/seunggabi/agent-kakao"
+Issues = "https://github.com/seunggabi/agent-kakao/issues"
+Changelog = "https://github.com/seunggabi/agent-kakao/releases"
 
 [project.scripts]
 agent-kakao = "agent_kakao.cli:main"

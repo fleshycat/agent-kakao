@@ -47,6 +47,8 @@ def test_init_keeps_strict_on_yes():
 def test_on_keeps_sending_as_before():
     with room({"a": ROOM}, safe_mode=True) as c:
         assert c.b.send("a", "보냄")["verified"] and c.win.sent == ["보냄"]
+        assert c.b.reply("a", "답장", "보냄")["is_reply"] is None and c.win.sent == ["보냄", "답장"], "reply is like send"
+        assert c.b.react("a", "보냄", "like")["reacted"], "and so is react"
         assert c.b.safe_mode()["refuses"] == list(SAFE_MODE_BLOCKS) and c.b.safe_mode()["level"] == "on"
 
 
@@ -60,7 +62,14 @@ def test_strict_refuses_every_send_before_kakaotalk_is_touched():
         assert code(lambda: c.b.run(once=True)) == "safe_mode"
         for gated in ("edit", "unsend", "autoreply", "selftest"):
             assert code(lambda: c.b._safe(gated)) == "safe_mode", gated
+        assert code(lambda: c.b.reply("a", "x", "안녕")) == "safe_mode"
+        assert code(lambda: c.b.react("a", "안녕", "like")) == "safe_mode"
+        assert code(lambda: c.b.react("a", "안녕", remove=True)) == "safe_mode"
+        assert {"reply", "react"} <= set(STRICT_BLOCKS) and not {"reply", "react"} & set(SAFE_MODE_BLOCKS)
         assert c.b.send("a", "미리", dry_run=True)["dry_run"], "a dry run sends nothing and stays allowed"
+        dry = c.b.reply("a", "미리", "안녕", dry_run=True)
+        assert dry["dry_run"] and dry["reply_to"]["text"] == "안녕", "so does a reply's dry run"
+        assert not [x for x in c.win.calls if x[0] in ("reply_text", "react")], c.win.calls
         assert c.b.read("a")["messages"], "reading is not safe mode's business"
         assert c.win.sent == []
         status = c.b.safe_mode()

@@ -1,8 +1,8 @@
 name: release
 
 # On a version tag: builds the sdist and wheel, uploads them to PyPI with trusted publishing, builds the standalone
-# Windows agent-kakao.exe and attaches it (with its SHA-256) to the GitHub Release, and bumps the Homebrew tap formula
-# and the Scoop manifest. PyPI, Homebrew and Scoop each need a one-time setup by the maintainer; see docs/PUBLISHING.md.
+# Windows agent-kakao.exe and attaches it (with its SHA-256) to the GitHub Release, publishes server.json to the MCP
+# Registry, and bumps the Homebrew tap formula and the Scoop manifest. PyPI, Homebrew and Scoop each need a one-time setup by the maintainer; see docs/PUBLISHING.md.
 # Only a plain vX.Y.Z tag is stable: a pre-release tag (v1.2.0rc1, v1.2.0-rc1, v1.2.0.dev1, ...) still gets the exe on
 # a GitHub pre-release, but Homebrew and Scoop are left alone.
 
@@ -87,6 +87,45 @@ jobs:
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
+  # Publishes server.json to the official MCP Registry, logging in with this run's GitHub OIDC token (no secret).
+  # After publish, because the registry checks that the PyPI package exists and carries the mcp-name line. Only the
+  # newest stable tag, so a backport or pre-release does not replace the registry's latest version.
+  mcp-registry:
+    needs: [build, publish]
+    if: needs.build.outputs.newest == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.26
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive=mcp-publisher_linux_amd64.tar.gz
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION"
+          curl -fsSL -o "$archive" "$base_url/$archive"
+          curl -fsSL -o "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/$MCP_PUBLISHER_VERSION" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "$archive"
+          tar xzf "$archive" mcp-publisher
+      - run: ./mcp-publisher login github-oidc
+      - name: publish
+        run: |
+          # PyPI can take a moment to show a fresh upload to the registry's check, so retry a few times.
+          for attempt in 1 2 3 4 5; do
+            ./mcp-publisher publish && exit 0
+            echo "::warning::publish attempt $attempt failed; retrying in 30s"
+            sleep 30
+          done
+          exit 1
+
   # Bumps Formula/agent-kakao.rb in seunggabi/homebrew-tap. Independent of publish, so a PyPI failure does not block it.
   homebrew-tap:
     needs: build
@@ -98,10 +137,10 @@ jobs:
       - name: decide whether to bump
         id: bump
         env:
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
         run: |
-          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
-            echo "::notice title=Homebrew tap not bumped::HOMEBREW_TAP_TOKEN is not set; add it with gh secret set HOMEBREW_TAP_TOKEN -R seunggabi/agent-kakao (see docs/PUBLISHING.md)"
+          if [ -z "$HOMEBREW_TAP_DEPLOY_KEY" ]; then
+            echo "::notice title=Homebrew tap not bumped::HOMEBREW_TAP_DEPLOY_KEY is not set; add a write-enabled deploy key to seunggabi/homebrew-tap and its private key with gh secret set HOMEBREW_TAP_DEPLOY_KEY -R seunggabi/agent-kakao (see docs/PUBLISHING.md)"
             echo "go=false" >> "$GITHUB_OUTPUT"
           elif [ "$NEWEST" != true ]; then  # the build job's rule: only the highest vX.Y.Z tag
             echo "::notice title=Homebrew tap not bumped::$TAG is a pre-release tag or older than the newest stable tag"
@@ -113,7 +152,7 @@ jobs:
         if: steps.bump.outputs.go == 'true'
         with:
           repository: seunggabi/homebrew-tap
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
           path: homebrew-tap
       - name: update url and sha256
         if: steps.bump.outputs.go == 'true'
@@ -228,10 +267,10 @@ jobs:
       - name: decide whether to bump
         id: bump
         env:
-          SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          SCOOP_BUCKET_DEPLOY_KEY: ${{ secrets.SCOOP_BUCKET_DEPLOY_KEY }}
         run: |
-          if [ -z "$SCOOP_BUCKET_TOKEN" ]; then
-            echo "::notice title=Scoop bucket not bumped::SCOOP_BUCKET_TOKEN is not set; add it with gh secret set SCOOP_BUCKET_TOKEN -R seunggabi/agent-kakao (see docs/PUBLISHING.md)"
+          if [ -z "$SCOOP_BUCKET_DEPLOY_KEY" ]; then
+            echo "::notice title=Scoop bucket not bumped::SCOOP_BUCKET_DEPLOY_KEY is not set; add a write-enabled deploy key to seunggabi/scoop-bucket and its private key with gh secret set SCOOP_BUCKET_DEPLOY_KEY -R seunggabi/agent-kakao (see docs/PUBLISHING.md)"
             echo "go=false" >> "$GITHUB_OUTPUT"
           elif [ "$NEWEST" != true ]; then
             echo "::notice title=Scoop bucket not bumped::$TAG is a pre-release tag or older than the newest stable tag"
@@ -248,7 +287,7 @@ jobs:
         if: steps.bump.outputs.go == 'true'
         with:
           repository: seunggabi/scoop-bucket
-          token: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          ssh-key: ${{ secrets.SCOOP_BUCKET_DEPLOY_KEY }}
           path: scoop-bucket
       - name: write version, url and hash
         if: steps.bump.outputs.go == 'true'

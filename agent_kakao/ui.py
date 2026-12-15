@@ -131,6 +131,14 @@ def button_box(width, height, bgra, left, top, right, bottom):
 
 def last_bubble(width, height, bgra):
     """The lowest message bubble of anyone: own yellow on the right, or white on the left."""
+    found = bubbles(width, height, bgra)
+    return found[0][1:] if found else None
+
+
+def bubbles(width, height, bgra):
+    """Every message bubble in a chat-list capture, lowest first: (kind, left, top, right, bottom), kind "own" (yellow)
+    or "other" (white). A reaction chip is white too and can show up as a small "other" block; callers that need the
+    message read it back instead of trusting the shape."""
     def kind(px):
         if is_own_bubble(*px):
             return "own"
@@ -148,16 +156,120 @@ def last_bubble(width, height, bgra):
         spans = {k: (xs[0], xs[-1]) for k, xs in found.items() if len(xs) >= 20 and xs[-1] - xs[0] < 0.8 * width}
         return next(iter(spans.items()), None)
 
-    bottom = None
-    for y in range(height - 1, -1, -1):
-        span = row_span(y)
+    found, bottom = [], None
+    for y in range(height - 1, -2, -1):
+        span = row_span(y) if y >= 0 else None
         if span and bottom is None:
             bottom, which, (left, right) = y, span[0], span[1]
         elif span and span[0] == which:
             left, right = min(left, span[1][0]), max(right, span[1][1])
         elif bottom is not None:
-            return left, y + 1, right, bottom
-    return None
+            if y >= 0:  # a bubble cut by the top edge has no known top; it is left out
+                found.append((which, left, y + 1, right, bottom))
+            bottom = None
+            if span:
+                bottom, which, (left, right) = y, span[0], span[1]
+    return found
+
+
+def has_divider(width, height, bgra, box):
+    """True when an own bubble holds a thin line a shade darker than itself across most of its width: the line under
+    a reply's quote (also under a long message's preview, so a long message reads as one too, which only refuses)."""
+    left, top, right, bottom = box
+    inner = range(left + 8, right - 8)
+    if len(inner) < 20:
+        return False
+    from collections import Counter
+    base = Counter(pixel(bgra, width, x, y) for y in range(top + 2, bottom - 2, 3) for x in inner).most_common(1)[0][0]
+    for y in range(top + 4, bottom - 3):
+        darker = sum(1 for x in inner if is_own_bubble(*(px := pixel(bgra, width, x, y))) and 10 <= base[1] - px[1] <= 40)
+        if darker >= 0.8 * len(inner):
+            return True
+    return False
+
+
+def reaction_chips(width, bgra, y, background):
+    """The pills under a message with reactions, on one pixel row: one chip per kind, then the add button and the
+    who-reacted button, two small round buttons close together. Returns [(left, right)] or None when the row is not
+    such a strip (plain background, a name, the next bubble)."""
+    runs, left = [], None
+    for x in range(0, width - 16):
+        on = any(abs(a - b) > 20 for a, b in zip(pixel(bgra, width, x, y), background))
+        if on and left is None:
+            left = x
+        elif not on and left is not None:
+            runs.append((left, x))
+            left = None
+    runs = [r for r in runs if r[1] - r[0] >= 12]
+    if len(runs) < 3:
+        return None
+    (a0, a1), (b0, b1) = runs[-2], runs[-1]
+    if not (18 <= a1 - a0 <= 34 and 18 <= b1 - b0 <= 34 and b0 - a1 <= 10):
+        return None
+    if any(not 30 <= r - l <= 90 for l, r in runs[:-2]):
+        return None
+    return runs
+
+
+# The reaction picker's "기본" grid starts with these kinds, left to right, in columns 44px apart from x=38 (window
+# pixels). A "최근 사용" row above it can hold the same icons in another order, so the 기본 row is told by the
+# heart-thumb-check colours in its first three columns, and the lowest such row is taken.
+PICKER_COLUMNS = ("heart", "like", "check", "smile", "wow", "sad")
+PICKER_X0, PICKER_STEP = 38, 44
+
+
+def picker_row(width, height, bgra):
+    """The y of the picker's 기본 first row in a capture of the picker window, or None."""
+    def red(p):
+        b, g, r = p
+        return r > 200 and g < 120 and b < 120
+
+    def yellow(p):
+        b, g, r = p
+        return r > 200 and g > 140 and b < 120
+
+    def blue(p):
+        b, g, r = p
+        return b > 200 and r < 100
+
+    hits = [y for y in range(height) if PICKER_X0 + 5 * PICKER_STEP < width
+            and red(pixel(bgra, width, PICKER_X0, y)) and yellow(pixel(bgra, width, PICKER_X0 + PICKER_STEP, y))
+            and blue(pixel(bgra, width, PICKER_X0 + 2 * PICKER_STEP, y))
+            and all(yellow(pixel(bgra, width, PICKER_X0 + i * PICKER_STEP, y)) for i in (3, 4, 5))]
+    if not hits:
+        return None
+    band = [y for y in hits if hits[-1] - y <= 20]  # the lowest band of matching rows
+    return (band[0] + band[-1]) // 2
+
+
+def who_reacted(width, height, bgra):
+    """Read the who-reacted window (KakaoTalk 26.10 on Windows, 100% scale) from its capture: the kind tabs on row
+    y=80, then one row per person from y=135, each an avatar at x 18-48 and, for yourself, the dark "나" badge at x
+    50-80. Returns {"kinds", "people", "me"}; me is True when you are among the people shown."""
+    def white(p):
+        return min(p) >= 235
+
+    kinds, inside = 0, 0
+    for x in range(5, width - 5):
+        if not white(pixel(bgra, width, x, 80)):
+            inside += 1
+        else:
+            kinds += inside >= 12
+            inside = 0
+    people, run, badges = [], 0, 0
+    for y in range(135, height - 2):
+        on = any(not white(pixel(bgra, width, x, y)) for x in range(18, 48, 2))
+        if on:
+            run += 1
+            badges += sum(all(abs(a - b) <= 14 for a, b in zip(pixel(bgra, width, x, y), (92, 82, 74)))
+                          for x in range(50, 80))
+        else:
+            if run >= 20:
+                people.append(badges >= 60)  # the badge is a filled disc (~110 px); a name's glyph edge is a few
+            run, badges = 0, 0
+    if run >= 20:  # a row cut by the window's bottom edge
+        people.append(badges >= 60)
+    return {"kinds": kinds, "people": len(people), "me": any(people)}
 
 
 def menu_groups(rows, gap=30):

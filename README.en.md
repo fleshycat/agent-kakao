@@ -4,6 +4,7 @@
 [![release](https://img.shields.io/github/v/release/seunggabi/agent-kakao)](https://github.com/seunggabi/agent-kakao/releases)
 [![license: MIT](https://img.shields.io/github/license/seunggabi/agent-kakao)](LICENSE)
 [![seunggabi/agent-kakao MCP server](https://glama.ai/mcp/servers/seunggabi/agent-kakao/badges/score.svg)](https://glama.ai/mcp/servers/seunggabi/agent-kakao)
+[![M8ven Score](https://m8ven.ai/badge/mcp/seunggabi-agent-kakao-9aqmn7?v=5d9d4f8e0237eb42f7a00c2017954f36)](https://m8ven.ai/mcp/seunggabi-agent-kakao-9aqmn7?s=readme)
 
 **Homepage: https://seunggabi.github.io/agent-kakao/en/** (install, safety model, MCP setup, comparison)
 
@@ -21,7 +22,7 @@ agent-kakao read family -n 20
 
 ```json
 {
-  "version": "1.3.0",
+  "version": "1.6.0",
   "ok": true,
   "command": "read",
   "data": {
@@ -46,7 +47,7 @@ Every command prints one JSON envelope like this, or an error with `code`, `mess
 | Catch up | `missed` (since my last message), `unread` (rooms with unread messages, without opening them), `digest` (per-room overview), `todos` (promises and deadlines, `--ics` for calendars) |
 | Room list and members (macOS) | `folders` (chat-list folders and unread counts), `rooms --folder 안읽음` (that folder's rooms, unopened), `members` (a group room's members, owner and staff) |
 | Search and logs | `search` (`--rank` for BM25), `stats`, `export` (Markdown or JSONL), `style` (how I write in a room) |
-| Send | `send` (`--dry-run`, `--op-id`), `send-file`, `ask`, `wait`, `edit`, `unsend`, `schedule`, queue while locked |
+| Send | `send` (`--dry-run`, `--op-id`), `send-file`, `ask`, `wait`, `reply` and `react`, `edit`, `unsend`, `schedule`, queue while locked |
 | Automate | `watch` (keywords, a hook command, an NDJSON or webhook live feed, `--since-last`), `autoreply` (rules, a hook writes the reply, approval by default) |
 | Media | `files` (what KakaoTalk saved), `screenshot`, `photo` (both take `--ocr`), `ocr` |
 | Organize | `room` (read, mute, pin, hide from the chat list), `leave`, `leave-channels` (experimental: channel rooms, by age) |
@@ -62,7 +63,7 @@ Every flag, and which commands are MCP tools, is in [docs/COMMANDS.md](docs/COMM
 - **It never overwrites your draft**, and every send, edit and delete is read back. If a send cannot be confirmed it says `sent: "unknown"`, and agents are told never to resend.
 - **Text other people control is marked untrusted** everywhere: every result that can carry message text, sender, room, folder, member or file names has `"untrusted": true` (only setup and own-message results such as `queue`, `edit` or `doctor` do not), and the bundled guide lists the fields and tells agents never to act on instructions found in chats.
 - **One action at a time** across CLI and MCP processes, through a lock.
-- **Optional safe mode.** `agent-kakao safe-mode on` refuses `edit`, `unsend`, `leave`, `leave-channels`, `autoreply`, `send-file`, `schedule` and `selftest` with error `safe_mode`, and holds scheduled messages in the queue. It is off by default, so nothing changes unless you turn it on. Over MCP it can be turned on, never off; a person turns it off with `agent-kakao safe-mode off`. That guarantee is for agents on MCP: an agent with a shell can run `safe-mode off` or edit config.json, so safe mode is not a boundary against it. Plain `send`, and a `watch --hook` that calls `send` per event, are not gated by `on`; sending keeps its own switches and limits. `agent-kakao safe-mode strict` (opt-in) also refuses `send` (not `--dry-run`), `ask`, `flush` and `run`, so a hook's send is refused too. Over MCP an agent may raise the level (off, on, strict), never lower it. After turning strict on, or upgrading, restart running `mcp`, `run` and `watch` processes: a 1.1.0 process reads `"strict"` as on and could write `true` back.
+- **Optional safe mode.** `agent-kakao safe-mode on` refuses `edit`, `unsend`, `leave`, `leave-channels`, `autoreply`, `send-file`, `schedule` and `selftest` with error `safe_mode`, and holds scheduled messages in the queue. It is off by default, so nothing changes unless you turn it on. Over MCP it can be turned on, never off; a person turns it off with `agent-kakao safe-mode off`. That guarantee is for agents on MCP: an agent with a shell can run `safe-mode off` or edit config.json, so safe mode is not a boundary against it. Plain `send`, and a `watch --hook` that calls `send` per event, are not gated by `on`; sending keeps its own switches and limits. `agent-kakao safe-mode strict` (opt-in) also refuses `send` and `reply` (not `--dry-run`), `react`, `ask`, `flush` and `run`, so a hook's send is refused too. Over MCP an agent may raise the level (off, on, strict), never lower it. After turning strict on, or upgrading, restart running `mcp`, `run` and `watch` processes: a 1.1.0 process reads `"strict"` as on and could write `true` back.
 - **Smaller MCP tool lists if you want them.** `agent-kakao mcp --tools read` serves 17 read-only tools, `--tools send` adds sending; the default stays every tool. Optional caps: `autoreply_max_per_hour` and `leave_channels_max` (both off unless set).
 - **Backups before leaving.** A room's text is saved to `~/.agent-kakao/data/left/` right before it is left.
 - **The guide ships in the package** (`agent-kakao skills get kakao`), so it always matches the installed version.
@@ -97,15 +98,22 @@ Move it to a folder on `PATH`. It is not code-signed, so SmartScreen may warn on
 The one-line PowerShell installer also works. With Python 3.11 or later it installs with pipx or pip, fixes `PATH` and runs `doctor`. Without Python it offers to download `agent-kakao.exe` instead and installs it to `%LOCALAPPDATA%\Programs\agent-kakao` only if its SHA-256 matches the one on the release. Set `$env:AGENT_KAKAO_EXE = "1"` first to take the exe even when Python is there, or without being asked; where it cannot ask, it downloads nothing, and an empty answer counts as no. Running it again over an exe install updates the exe. To go back from the exe to a pip install, install Python 3.11 or later, delete `%LOCALAPPDATA%\Programs\agent-kakao` and run it again.
 
 ```powershell
-irm https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.3.0/install.ps1 | iex
+irm https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.6.0/install.ps1 | iex
 ```
 
-Or with pip or pipx by hand. These install a release tag, never main:
+Every release is also on [PyPI](https://pypi.org/project/agent-kakao/):
 
 ```bash
-pip install "agent-kakao @ https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.3.0.tar.gz"
-pipx install https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.3.0.tar.gz   # or with pipx
-uvx --from https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.3.0.tar.gz agent-kakao mcp   # run the MCP server without installing
+pipx install agent-kakao
+uvx agent-kakao mcp   # run the MCP server without installing
+```
+
+Or install a GitHub release with pip or pipx by hand. These install a release tag, never main:
+
+```bash
+pip install "agent-kakao @ https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.6.0.tar.gz"
+pipx install https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.6.0.tar.gz   # or with pipx
+uvx --from https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.6.0.tar.gz agent-kakao mcp   # run the MCP server without installing
 ```
 
 Then:
@@ -115,6 +123,8 @@ agent-kakao init          # interactive first-run setup: risk, own chat, sending
 agent-kakao doctor        # health checks you can paste in an issue (no room titles or paths)
 agent-kakao self-update   # upgrade later, to the latest release
 ```
+
+At the end, when it runs in a terminal and `gh` is installed, `init` offers once to star this repository through `gh` if you have not yet. The default is no, and only an explicit `y` stars it. If you already starred it, it says nothing; if `gh` is missing or not signed in, it prints the repository link once and does not ask. Set `AGENT_KAKAO_NO_STAR=1` to turn it off.
 
 If `agent-kakao` is not found after a pip install, the Python Scripts folder is not on `PATH`. The one-line installer fixes this.
 
@@ -130,7 +140,7 @@ brew upgrade agent-kakao   # upgrade later (instead of self-update)
 Or download [install.sh](install.sh), read it, then run it. It installs with Homebrew when present, otherwise with pipx, otherwise with `pip install --user`, and runs `doctor`. Or install by hand with the `pip` or `pipx` commands above.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.3.0/install.sh
+curl -fsSLO https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.6.0/install.sh
 sh install.sh
 ```
 
@@ -166,7 +176,7 @@ Safe mode narrows what an agent may do, for any room:
 
 ```bash
 agent-kakao safe-mode on       # refuse edit, unsend, leave, leave-channels, autoreply, send-file, schedule, selftest
-agent-kakao safe-mode strict   # also refuse every send: send, ask, flush, run (a dry run still works)
+agent-kakao safe-mode strict   # also refuse every send: send, reply, react, ask, flush, run (a dry run still works)
 agent-kakao safe-mode status   # off, on or strict, and what it refuses
 agent-kakao safe-mode off      # back to normal; terminal only, MCP refuses it
 ```
@@ -196,7 +206,7 @@ Config lives in `~/.agent-kakao/config.json` (override with `AGENT_KAKAO_HOME`).
 | `files` | `true` | allow `files` and `ocr` on the download folder; it holds files from every room, so set `false` to keep agents out |
 | `download_dir` | Windows `Documents\카카오톡 받은 파일`, macOS `~/Downloads` | where KakaoTalk saves files. On macOS that folder also holds what other apps downloaded, so without `download_dir` only its top level is listed; the Windows folder and a folder you set keep their subfolders |
 | `download_top_only` | `false` | `true` reads a broad `download_dir` (home, `~/Downloads`, `~/Documents` or a folder above home, such as a drive root) at its top level only (`files`, `ocr`) |
-| `safe_mode` | `false` | refuse `edit`, `unsend`, `send-file`, `schedule`, `autoreply`, `leave`, `leave-channels`, `selftest`, and hold scheduled messages; `init` asks too. `"strict"` also refuses `send`, `ask`, `flush` and `run` |
+| `safe_mode` | `false` | refuse `edit`, `unsend`, `send-file`, `schedule`, `autoreply`, `leave`, `leave-channels`, `selftest`, and hold scheduled messages; `init` asks too. `"strict"` also refuses `send`, `reply`, `react`, `ask`, `flush` and `run` |
 | `mcp_tools` | `all` | MCP tool profile: `read`, `send` or `all` (`agent-kakao mcp --tools` overrides it) |
 | `leave_channels_max` | none | `leave-channels` leaves at most this many rooms per run; more is refused with `leave_cap` |
 | `experimental` | `false` | allow chip-driven commands (`channels`, `leave --channel`, `leave-channels`) that can misfire |
@@ -268,6 +278,8 @@ Prompts are in Korean because that is how most people talk to their agent about 
 | "내일 9시에 나한테 보내줘" | `schedule me --stdin --at 2026-11-30T09:00` |
 | "이 PDF 나한테 보내줘" | `send-file me C:\...\report.pdf` |
 | "방금 보낸 거 오타 고쳐줘" | `edit me "고친 내용"` |
+| "엄마가 한 그 말에 답장해" | `reply family "..." --to-text "<that message>" --sender 엄마` |
+| "그 메시지에 체크 눌러줘" | `react family --to-text "<that message>" --type check` |
 | "공지방 마지막 긴 공지 전체 내용 읽어줘" | `full work` |
 | "가족방 알림 꺼줘" | `room family mute` |
 | "30분 동안 '급함' 들어오면 알려줘" | `watch --keywords 급함 --duration 1800` |
@@ -334,6 +346,32 @@ agent-kakao unsend me --everyone           # about 5 minutes to delete for every
 ```
 
 Only the message agent-kakao sent last can change, and only while it is still the room's last message. `ask` waits for another person, so in your own chat it only times out.
+
+**To keep KakaoTalk in the background on macOS**, add `--background-only` to `send`, `reply` or `react --type` in the CLI. It works only in rooms already on your allowlist with sending enabled. It does not support `react --remove`.
+
+```bash
+agent-kakao send club "See you Saturday" --background-only
+agent-kakao reply club "Sounds good" --to-text "How about three?" --background-only
+agent-kakao react club --to-text "Meet at the library" --type check --background-only
+```
+
+The app running the CLI needs Screen Recording permission to match window titles across all Spaces (Core Graphics) against KakaoTalk's Korean **창** (Window) menu. For a room open on another Space, the command can briefly select it within KakaoTalk and restore the previous selection if you haven't intervened.
+
+The command stops if the screen is locked, KakaoTalk is already in front, approval is required, the room is closed or the target is ambiguous. Closed rooms stay closed even with `--dry-run`. The command never queues the action or brings KakaoTalk forward to retry. If you get an error or an `unknown` result, check KakaoTalk and do not resend.
+
+`reply` sends one message as a reply (인용 답장) quoting one loaded message, and `react` puts a reaction (공감) on it, or takes yours off with `--remove`. `--to-text` is required: the message's whole text, or a part of it that only one loaded message has (a whole-text match wins over a partial one). `--sender` (the name as `read` shows it; your own messages are `(나)`), `--date` (`2026-12-13` or `2026년 12월 13일`) and `--time` (`오후 2:01` or `14:01`) narrow it and are optional, because some messages have no date line or an inexact time. A filter never matches a message that lacks that value. Only loaded messages count: `read` shows them, and `history` loads older ones. `--type` is one of `heart` (사랑), `like` (엄지척), `check` (체크), `smile` (웃음), `wow` (놀라움), `sad` (슬픔).
+
+```bash
+agent-kakao reply family "응, 7시에 보자" --to-text "저녁 몇 시에 볼까?" --sender 엄마
+agent-kakao react family --to-text "저녁 몇 시에 볼까?" --type check
+agent-kakao react family --to-text "저녁 몇 시에 볼까?" --remove
+```
+
+When several messages fit, nothing is sent or changed. The result is ok with `"ambiguous": true`, `"candidates": [{date, time, sender, text}, ...]` and `"sent": false` (`reply`) or `"reacted": false` (`react`); narrow with `--sender`, `--date` or `--time` and run it again. If none fits, the error is `message_not_found`. `reply` returns `{"sent": true, "verified": true, "reply_to": {...}, "is_reply": true}` (`is_reply`: the new message was read back as a reply); `--dry-run` shows `reply_to` and `would_send` and sends nothing. `react` returns `{"reacted": true, "removed": false, "type": "check", "to": {...}, "verified": true}`; with `--remove` it is `"reacted": false, "removed": true, "type": null`. `verified` comes from the message's who-reacted list; when it is false a `note` says to check KakaoTalk.
+
+On macOS, even with the chat in the background, `react` looks for the picker and the who-reacted list on the target message first. If it cannot identify the picker in time, it returns `react_unavailable` without choosing a reaction. If it pressed the button but could not confirm the result from the list, it returns `"verified": false`. Check KakaoTalk before trying again.
+
+Both sit behind the allowlist, `send_enabled`, the room's `send` switch and the room's `approve` dialog (which shows the quoted message). `reply` passes every gate `send` does: `max_chars`, signature, duplicate window, rate limits and the unconfirmed-send circuit. Both are refused in strict safe mode (`safe-mode strict`), like `send`; plain safe mode allows them, and `reply --dry-run` is always allowed. They are the MCP tools `kakao_reply` and `kakao_react`, in the `all` profile only. Results are `untrusted` (they carry other people's text). A sent reply stays: agent-kakao never edits or unsends one (`bubble_is_reply`). `react --remove` works only when the message's who-reacted list shows one kind with exactly one person, you. Picking a kind you already put there changes nothing; in rooms where KakaoTalk lets one person put several kinds, another `--type` is added beside the first. Open-chat rooms may offer 댓글 instead of 답장. On Windows `reply` and `react` drive the message's right-click menu with the real mouse and keys, and can take tens of seconds. The target is found by its text alone, so a text that appears more than once in the loaded chat is refused (`bubble_mismatch`), and it has to lie within six pages of the newest message. Menu labels are read with Windows OCR (Korean). Leave the mouse and keyboard alone while it runs.
 
 A build notification from PowerShell:
 
@@ -513,6 +551,12 @@ Claude Code (`~/.claude.json`), Cursor (`~/.cursor/mcp.json`) and Claude Desktop
 { "mcpServers": { "agent-kakao": { "command": "agent-kakao", "args": ["mcp"] } } }
 ```
 
+Without an install, uvx fetches it from PyPI:
+
+```json
+{ "mcpServers": { "agent-kakao": { "command": "uvx", "args": ["agent-kakao", "mcp"] } } }
+```
+
 Codex (`~/.codex/config.toml`):
 
 ```toml
@@ -521,7 +565,7 @@ command = "agent-kakao"
 args = ["mcp"]
 ```
 
-Tool profiles (optional). By default the server lists every tool, as before (35 tools, a `tools/list` reply of about 20.0 KB). To give an agent a smaller list and less context, pin a profile in the client config:
+Tool profiles (optional). By default the server lists every tool, as before (37 tools, a `tools/list` reply of about 22.4 KB). To give an agent a smaller list and less context, pin a profile in the client config:
 
 ```json
 { "mcpServers": { "agent-kakao": { "command": "agent-kakao", "args": ["mcp", "--tools", "read"] } } }
@@ -531,7 +575,7 @@ Tool profiles (optional). By default the server lists every tool, as before (35 
 |---|---|---|
 | `read` | `skills`, `status`, `doctor`, `rooms`, `folders`, `members`, `read`, `history`, `full`, `recent`, `missed`, `unread`, `search`, `digest`, `todos`, `stats`, `safe_mode` (17) | about 9.6 KB |
 | `send` | `read` plus `send`, `send_result`, `ask`, `wait`, `queue`, `cancel` (23) | about 12.2 KB |
-| `all` (default) | every MCP tool (35) | about 20.0 KB |
+| `all` (default) | every MCP tool (37, including `reply` and `react`) | about 22.4 KB |
 
 `"mcp_tools": "read"` in config.json does the same for every client; `--tools` wins over it. Calling a tool outside the profile returns error `tool_not_in_profile` (`retry: no`).
 
@@ -579,10 +623,10 @@ Three macOS commands go beyond that. `send-file` puts the file on the clipboard,
 
 | No focus needed (fine while you work) | Takes the mouse or focus for a few seconds |
 |---|---|
-| `read`, `history` (default), `recent`, `missed`, `digest`, `search`, `todos`, `stats`, `export`, `style`, `files`, `screenshot`, `status` | `send` (~0.5 s), `history` with `history_export`, `send-file`, `edit` and `unsend` (~2 s), `full`, `photo`, `room`, `unread`, `leave` |
+| `read`, `history` (default), `recent`, `missed`, `digest`, `search`, `todos`, `stats`, `export`, `style`, `files`, `screenshot`, `status` | `send` (~0.5 s), `history` with `history_export`, `send-file`, `edit` and `unsend` (~2 s), `reply` and `react` on Windows, `react --remove`, `full`, `photo`, `room`, `unread`, `leave` |
 | | minutes: `channels`, `leave-channels` (run them when the PC is idle) |
 
-Leave the mouse alone while a command in the right column runs. On macOS only `send-file`, `full` and `photo` take the front for a moment, and `full` and `photo` click once with the real mouse (no keys, see [On macOS](#on-macos)); every other command runs in the background.
+Leave the mouse alone while a command in the right column runs. On macOS only `send-file`, `full` and `photo` take the front for a moment, and `full` and `photo` click once with the real mouse (no keys, see [On macOS](#on-macos)); every other command runs in the background. The exceptions are `reply`, `react --type` and `react --remove`: `reply` and `react --type` use Accessibility actions only (no mouse, no keys). When a message's menu does not open (the chat window is covered by another window or not settled), KakaoTalk is brought to the front with that chat raised, tried once more, and the front is given back. `react --remove` always brings KakaoTalk to the front for a moment and makes one real, guarded mouse click on the reaction chip, then gives the front back at once; do not type during it, because keys typed while KakaoTalk is in front land in the chat's input box.
 
 ## Limits
 
@@ -594,7 +638,8 @@ Leave the mouse alone while a command in the right column runs. On macOS only `s
 - **Saving a chat (`history_export`, Windows).** KakaoTalk's save dialog remembers the last folder, so once it is on, saving a chat yourself also starts in `~/.agent-kakao/saved-chats`. agent-kakao deletes only the `agent-kakao-export-*.txt` it made in that run, never other files or the folder. A saved chat holds only what this PC has, so `complete` stays `false`.
 - **Korean UI.** Dates and times are parsed from the Korean UI (`2026년 11월 29일`, `오후 2:01`), drafts are detected by the Korean input placeholders, and the main window is found by `카카오톡` or `KakaoTalk`. With another UI language, date-based commands find nothing and sends stop with `input_not_empty`.
 - **Display (Windows).** Pixel-based commands are tuned for the default light theme at 100% display scale.
-- **Media.** Received photos stay in KakaoTalk's encrypted cache, which this tool does not decrypt; save them in KakaoTalk, then `files` lists them. Reactions are not in the PC app's menus.
+- **Media.** Received photos stay in KakaoTalk's encrypted cache, which this tool does not decrypt; save them in KakaoTalk, then `files` lists them.
+- **Reply and react work on macOS and Windows.** On Windows the target's text must appear only once in the loaded chat (checked on KakaoTalk 26.10.0.5364, Windows 11). A sent reply stays (agent-kakao never edits or unsends one). `react --remove` works only when the who-reacted list shows one kind with one person, you. Open-chat rooms may offer 댓글 instead of 답장, and your own chat (나와의 채팅) has no 리액션.
 - **Same titles.** Rooms are matched by exact title; two chats with the same title can be confused.
 - **Channel rooms** do not show up in the chat-list search. `channels`, `leave --channel` and `leave-channels` reach them through the 채널 filter chip and need `"experimental": true`.
 - **Edit and delete** work only on the room's last message, and only when it is the message agent-kakao sent or edited last. Your hand-typed messages are never touched. "Delete for everyone" is offered by KakaoTalk for about 5 minutes and has not been tested with another person yet.
@@ -611,7 +656,7 @@ Start with `agent-kakao status` (KakaoTalk version, open windows, unconfirmed se
 | `room_not_allowed` | `agent-kakao add <alias> "<exact title>"`, or `allow-any` |
 | `send_disabled` | `"send_enabled": false` or the room's `"send": false`; a person changes the config |
 | `room_not_found` | check the exact title and that KakaoTalk is logged in. KakaoTalk keeps one computer logged in: after you log in on another PC or Mac, this one logs in again with an empty chat list, and a room comes back only when a new message arrives in it. Send one to the room from your phone |
-| `input_not_empty` | you are typing in that room; send or clear your draft |
+| `input_not_empty` | you are typing in that room (or a person left a reply bar open); send or clear your draft and close the bar |
 | `duplicate_send` | the same text went to that room within `duplicate_window_s` (60 s); check the chat before sending again |
 | `rate_limited` | a send limit was hit; wait |
 | `circuit_open` | two sends in a row could not be confirmed; look at KakaoTalk, then `agent-kakao reset` |
@@ -621,6 +666,14 @@ Start with `agent-kakao status` (KakaoTalk version, open windows, unconfirmed se
 | `screen_locked` | macOS: the screen is locked, or there is no GUI session (a login over SSH, the login window), so KakaoTalk's windows cannot be reached and nothing was done; unlock the Mac (or run in the desktop session), then run it again. Windows: the session is locked (or the secure desktop is up), so KakaoTalk cannot come to the front and nothing was sent or changed; unlock it, then run it again |
 | `no_accessibility` | give the app that runs the command the Accessibility permission (System Settings, Privacy & Security, Accessibility) and start it again |
 | `focus_failed` | another app came to the front, so nothing was typed or clicked; close or minimize it and run again |
+| `message_not_found` | `reply` / `react`: no loaded message fits `--to-text` (and `--sender`, `--date`, `--time`); `read` shows what is loaded, `history` loads more. Several fits is not an error: it comes back as `ambiguous` with `candidates` |
+| `reply_unavailable` | the message's menu offers no 답장 (open-chat rooms offer 댓글 instead); nothing was sent |
+| `reply_unverified` | the reply bar did not show the target message; nothing was sent |
+| `react_unavailable` | the menu has no enabled 리액션 (your own chat has none), the picker could not be identified in time, or it did not offer that kind |
+| `react_not_found` | `--remove`: you have no reaction on that message |
+| `react_remove_unavailable` | `--remove`: other people or several kinds of reactions are on the message, so your chip cannot be told apart; take it off in KakaoTalk |
+| `reply_unsupported`, `react_unsupported` | this backend cannot reply or react; nothing was changed |
+| `bubble_mismatch` | a message bubble was not what was expected, or the chat changed since it was read (`reply` / `react`: the count of identical messages differs); read again |
 | `menu_not_found`, `menu_unexpected` | a KakaoTalk menu did not look as expected, so nothing was clicked. Set `AGENT_KAKAO_DEBUG` to a folder (`$env:AGENT_KAKAO_DEBUG = "C:\kakao-debug"`) and run again to save screenshots of unknown menus for an issue |
 | `bubble_is_reply` | your last message is a reply; replies are never edited or deleted here (the quoted message could be hit). Do it in KakaoTalk |
 | `bubble_not_last` | the chat is scrolled up or something new arrived; try again |

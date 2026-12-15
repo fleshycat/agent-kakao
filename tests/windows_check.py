@@ -1228,6 +1228,252 @@ def test_member_list_is_not_supported_yet():
     assert code(lambda: win.member_list(1)) == "member_list_unsupported"
 
 
+# --- reply and react: the pixel readers, and the gates in front of each click ---
+
+BACKGROUND = (224, 206, 186)  # BGR of the chat list
+
+
+def img(width, height, fill=BACKGROUND):
+    return width, height, bytearray(bytes((*fill, 255)) * width * height)
+
+
+def paint(im, left, top, right, bottom, bgr):
+    width, _, px = im
+    for y in range(top, bottom):
+        for x in range(left, right):
+            px[(y * width + x) * 4:(y * width + x) * 4 + 3] = bytes(bgr)
+
+
+def test_bubbles_lists_every_bubble_lowest_first():
+    from agent_kakao import ui
+    im = img(300, 200)
+    paint(im, 150, 150, 280, 175, (0, 229, 254))  # own yellow
+    paint(im, 60, 100, 200, 128, (255, 255, 255))  # someone else's white
+    paint(im, 150, 60, 280, 90, (0, 229, 254))
+    paint(im, 150, 0, 280, 20, (0, 229, 254))  # cut by the top edge: its top is unknown, so it is left out
+    width, height, px = im
+    found = ui.bubbles(width, height, bytes(px))
+    assert [f[0] for f in found] == ["own", "other", "own"] and found[0][1:] == (150, 150, 279, 174)
+    assert ui.last_bubble(width, height, bytes(px)) == found[0][1:]
+
+
+def test_reaction_chips_need_chips_then_two_round_buttons():
+    from agent_kakao import ui
+    strip = img(300, 10)
+    paint(strip, 60, 0, 100, 10, (250, 250, 250))  # a 👍 1 chip
+    paint(strip, 105, 0, 128, 10, (230, 230, 230))  # add
+    paint(strip, 132, 0, 155, 10, (230, 230, 230))  # who reacted
+    assert ui.reaction_chips(300, bytes(strip[2]), 5, BACKGROUND) == [(60, 100), (105, 128), (132, 155)]
+    name = img(300, 10)
+    for x in range(60, 200, 8):
+        paint(name, x, 0, x + 3, 10, (0, 0, 0))
+    bubble = img(300, 10)
+    paint(bubble, 60, 0, 250, 10, (255, 255, 255))
+    for row in (img(300, 10), name, bubble):
+        assert ui.reaction_chips(300, bytes(row[2]), 5, BACKGROUND) is None
+
+
+def test_picker_row_is_the_lowest_heart_thumb_check_row():
+    from agent_kakao import ui
+    im = img(300, 300, (255, 255, 255))
+    red, yellow, blue = (60, 60, 250), (50, 200, 255), (240, 140, 30)
+
+    def row(y, colours):
+        for i, colour in enumerate(colours):
+            x = ui.PICKER_X0 + i * ui.PICKER_STEP
+            paint(im, x - 3, y - 8, x + 4, y + 8, colour)
+    assert ui.picker_row(*im[:2], bytes(im[2])) is None
+    row(80, [yellow, red, yellow, yellow, yellow, yellow])  # 최근 사용: thumb, heart
+    row(200, [red, yellow, blue, yellow, yellow, yellow])  # 기본
+    assert abs(ui.picker_row(*im[:2], bytes(im[2])) - 200) <= 1
+    assert ui.PICKER_COLUMNS == windows.Win32.PICKER_KINDS
+
+
+def test_who_reacted_counts_kinds_people_and_your_badge():
+    from agent_kakao import ui
+    im = img(300, 450, (255, 255, 255))
+    paint(im, 26, 68, 49, 92, (54, 195, 255))  # the one kind's tab
+    paint(im, 20, 144, 48, 172, (200, 180, 160))  # an avatar
+    paint(im, 58, 150, 75, 165, (92, 82, 74))  # the 나 badge beside it
+    assert ui.who_reacted(300, 450, bytes(im[2])) == {"kinds": 1, "people": 1, "me": True}
+    paint(im, 80, 68, 103, 92, (80, 80, 255))  # a second kind
+    paint(im, 20, 190, 48, 218, (200, 180, 160))  # someone else
+    assert ui.who_reacted(300, 450, bytes(im[2])) == {"kinds": 2, "people": 2, "me": True}
+
+
+def test_who_reacted_needs_a_whole_badge_not_a_dark_glyph():
+    from agent_kakao import ui
+    im = img(300, 450, (255, 255, 255))
+    paint(im, 26, 68, 49, 92, (54, 195, 255))
+    paint(im, 20, 144, 48, 172, (200, 180, 160))
+    paint(im, 58, 150, 60, 165, (92, 82, 74))  # the edge of a name's glyph in about that grey
+    assert ui.who_reacted(300, 450, bytes(im[2]))["me"] is False
+
+
+def test_has_divider_tells_a_reply_bubble():
+    from agent_kakao import ui
+    im = img(300, 120)
+    paint(im, 100, 10, 280, 90, (0, 229, 254))
+    for x in range(110, 270, 12):
+        paint(im, x, 20, x + 5, 30, (0, 0, 0))  # text
+    assert not ui.has_divider(300, 120, bytes(im[2]), (100, 10, 279, 89))
+    paint(im, 108, 50, 272, 51, (0, 207, 229))  # the line under a quote
+    assert ui.has_divider(300, 120, bytes(im[2]), (100, 10, 279, 89))
+
+
+class Scr:
+    def __init__(self):
+        self.clicks, self.keys = [], []
+
+    def click(self, x, y, right=False):
+        self.clicks.append((x, y, right))
+
+    def press(self, key):
+        self.keys.append(key)
+
+    def cursor(self):
+        return (0, 0)
+
+    def move(self, x, y):
+        pass
+
+    def grab(self, *area, scale=1):
+        return 1, 1, b"same"
+
+
+def stubbed(**over):
+    """A Win32 whose screen, clipboard and window reads are stand-ins, so only the gates between the steps run."""
+    win, world, _ = make()
+    scr, taps = Scr(), []
+    win._scr = scr
+    win.check_input = lambda h: "edit"
+    win._replying = lambda h: False
+    win._guard_clipboard = lambda: None
+    win._get_clip = lambda: "클립"
+    win._set_clip = lambda text: None
+    win._focus = lambda h, e: True
+    win._tap = taps.append
+    win._restore = lambda *a: None
+    win.u = type("U", (), {"GetForegroundWindow": staticmethod(lambda: 7), "keybd_event": staticmethod(lambda *a: None)})
+    for name, value in over.items():
+        setattr(win, name, value)
+    return win, scr, taps
+
+
+FOUND = (10, 20, (0, 0, 5, 5), windows.w.RECT(0, 0, 9, 9), (1, 1, b"same"))
+TARGET = {"date": "2026년 12월 13일", "sender": "나", "text": "원문", "nth": 1, "of": 1}
+
+
+def test_reply_and_react_refuse_an_open_reply_bar_before_any_click():
+    win, scr, taps = stubbed(_replying=lambda h: True)
+    assert code(lambda: win.reply_text(7, TARGET, "답")) == "input_not_empty"
+    assert code(lambda: win.react(7, TARGET, "like")) == "input_not_empty"
+    assert code(lambda: win.react(7, TARGET, "angry")) == "invalid_args"
+    assert scr.clicks == [] and taps == []
+
+
+def test_find_message_rereads_the_chat_and_refuses_a_change_or_a_repeated_text():
+    raw = "2026년 12월 13일 일요일\n[나] [08:23] 원문\n[상대] [08:24] 다른 말\n"
+    win, scr, _ = stubbed(read_raw=lambda h: raw)
+    assert code(lambda: win._find_message(7, {**TARGET, "of": 2}, "was sent")) == "bubble_mismatch"
+    win.read_raw = lambda h: raw + "[상대] [08:25] 원문\n"
+    assert code(lambda: win._find_message(7, TARGET, "was sent")) == "bubble_mismatch", "same text, other sender"
+    assert scr.clicks == []
+
+
+def test_open_menu_ignores_the_lists_own_menu():
+    """Off a message's row, a right-click opens a one-item menu that selects nothing; a copy after it would hand
+    back the previous selection."""
+    closed = []
+    win, scr, _ = stubbed(_wait_for=lambda fn, limit=2.0: 5, _close_menu=closed.append)
+    win._rect = lambda h: windows.w.RECT(0, 0, 150, 32)
+    assert win._open_menu(7, 1, 2) is None and closed == [7]
+    win._rect = lambda h: windows.w.RECT(0, 0, 150, 316)
+    assert win._open_menu(7, 1, 2) == 5
+
+
+def test_menu_on_refuses_when_the_list_moved():
+    win, scr, _ = stubbed()
+    assert code(lambda: win._menu_on(7, (1, 2, None, windows.w.RECT(0, 0, 9, 9), b"older"), ("답장",),
+                                     ("reply_unavailable", "x"), "was sent")) == "bubble_mismatch"
+    assert scr.clicks == []
+
+
+def test_reply_leaves_reply_mode_and_sends_nothing_when_it_cannot_verify():
+    left = []
+    reply = dict(_find_message=lambda h, t, w: FOUND, _menu_on=lambda *a: (1, 2),
+                 _leave_reply=lambda h: left.append(h))
+    win, scr, taps = stubbed(**reply, _wait_for=lambda fn, limit=2.0: None)
+    assert code(lambda: win.reply_text(7, TARGET, "답")) == "reply_unverified"
+    assert left == [7] and windows.Win32.VK_RETURN not in taps
+    win, scr, taps = stubbed(**reply, _wait_for=lambda fn, limit=2.0: True, _input_text=lambda e: "다른 글")
+    assert code(lambda: win.reply_text(7, TARGET, "답")) == "paste_mismatch"
+    assert left == [7, 7] and windows.Win32.VK_RETURN not in taps
+    win, scr, taps = stubbed(**reply, _wait_for=lambda fn, limit=2.0: True, _input_text=lambda e: "답")
+    win._set_clip = lambda v: (_ for _ in ()).throw(windows.KakaoError("clipboard_busy", "x"))
+    assert code(lambda: win.reply_text(7, TARGET, "답")) == "clipboard_busy"  # any failure leaves reply mode
+    assert left == [7, 7, 7] and windows.Win32.VK_RETURN not in taps
+    win, scr, taps = stubbed(**reply, _input_text=lambda e: "답")
+    states = iter([False])  # the check before any click, then the bar never shows: the real wait gives up
+    win._replying = lambda h: next(states, False)
+    assert code(lambda: win.reply_text(7, TARGET, "답")) == "reply_unverified"
+    assert left[-1] == 7 and windows.Win32.VK_RETURN not in taps
+    win, scr, taps = stubbed(**reply, _wait_for=lambda fn, limit=2.0: True, _input_text=lambda e: "답")
+    states = iter([False, True])
+    win._replying = lambda h: next(states, True)  # the bar opens with the menu item
+    win.reply_text(7, TARGET, "답")
+    assert taps.count(windows.Win32.VK_RETURN) == 1 and scr.clicks == [(1, 2, False)]
+
+
+def test_react_remove_clicks_the_chip_only_when_you_alone_reacted():
+    strip = ([(10, 40), (45, 68), (72, 95)], 300)
+    for who, want in (({"kinds": 1, "people": 2, "me": True}, "react_remove_unavailable"),
+                      ({"kinds": 2, "people": 1, "me": True}, "react_remove_unavailable"),
+                      ({"kinds": 1, "people": 1, "me": False}, "react_not_found"),
+                      (None, "react_remove_unavailable")):
+        win, scr, _ = stubbed(_find_message=lambda h, t, w: FOUND, _chips=lambda h, b, l: strip,
+                              _who=lambda h, c, who=who: who)
+        assert code(lambda: win.react(7, TARGET, None)) == want, who
+        assert scr.clicks == []
+    win, scr, _ = stubbed(_find_message=lambda h, t, w: FOUND, _chips=lambda h, b, l: None)
+    assert code(lambda: win.react(7, TARGET, None)) == "react_not_found"
+    chips = iter([strip, strip, None])  # read, read again right before the click, gone after it
+    win, scr, _ = stubbed(_find_message=lambda h, t, w: FOUND, _chips=lambda h, b, l: next(chips),
+                          _who=lambda h, c: {"kinds": 1, "people": 1, "me": True})
+    assert win.react(7, TARGET, None) == {"verified": True} and scr.clicks == [(25, 300, False)]
+
+
+def test_react_remove_refuses_when_the_strip_moved_while_reading_who():
+    strips = iter([([(10, 40), (45, 68), (72, 95)], 300), ([(10, 40), (45, 68), (72, 95)], 324)])
+    win, scr, _ = stubbed(_find_message=lambda h, t, w: FOUND, _chips=lambda h, b, l: next(strips),
+                          _who=lambda h, c: {"kinds": 1, "people": 1, "me": True})
+    assert code(lambda: win.react(7, TARGET, None)) == "bubble_mismatch" and scr.clicks == []
+
+
+def test_react_remove_refuses_when_the_list_moved_since_it_was_found():
+    moved = FOUND[:4] + ((1, 1, b"older"),)
+    win, scr, _ = stubbed(_find_message=lambda h, t, w: moved, _chips=lambda h, b, l: 1 / 0)
+    assert code(lambda: win.react(7, TARGET, None)) == "bubble_mismatch" and scr.clicks == []
+
+
+def test_escape_is_pressed_only_with_something_open():
+    """With nothing open, Escape closes the chat window."""
+    win, scr, _ = stubbed(_menu=lambda h: None)
+    win._close_menu(7)
+    assert scr.keys == []
+    escapes = []
+    win, scr, _ = stubbed(_replying=lambda h: False, _escape=lambda: escapes.append(1), _input_text=lambda e: "", _child=lambda h, c: 1)
+    win._leave_reply(7)
+    assert escapes == []
+
+
+def test_react_add_stops_when_the_picker_does_not_open():
+    win, scr, _ = stubbed(_find_message=lambda h, t, w: FOUND, _menu_on=lambda *a: (1, 2), _popups=lambda h: [],
+                          _wait_for=lambda fn, limit=2.0: None)
+    assert code(lambda: win.react(7, TARGET, "check")) == "react_unavailable"
+    assert scr.clicks == [(1, 2, False)], "only the menu item; no picker cell"
+
+
 def test_folders_are_not_supported_yet_and_touch_nothing():
     win, world, _ = make([Room("가족", unread=1)])
     assert code(win.room_folders) == "folder_unsupported"

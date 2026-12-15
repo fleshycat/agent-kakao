@@ -162,6 +162,17 @@ def test_background_rechecks_config_draft_and_send_result():
         assert c.win.sent == ["hi"] and not c.win.selected
 
 
+def test_background_restore_failure_is_reported_on_errors_too():
+    with room({"a": ROOM}, win=BackgroundWin()) as c:
+        c.win.background_restore_failed, c.win.draft = True, True
+        rc, env, _ = main(c, "send", "a", "hi", "--background-only")
+        assert rc == 1 and env["error"]["code"] == "input_not_empty" and env["error"]["background_restore_failed"]
+        assert c.win.selections == 1 and not c.win.selected and not c.win.sent
+        c.config(send_enabled=False)  # refused before any window was selected: nothing to restore
+        rc, env, _ = main(c, "send", "a", "hi", "--background-only")
+        assert env["error"]["code"] == "send_disabled" and "background_restore_failed" not in env["error"]
+
+
 # --- exit codes and the envelope ---
 
 def test_success_exits_0_with_ok_envelope():

@@ -383,6 +383,7 @@ class Bridge:
         if not room:
             raise KakaoError("room_not_allowed", "background mode requires an allowlisted alias")
         self._background = cfg, None
+        pinned = False
         try:
             if not dry_run:
                 self._safe(action)
@@ -392,9 +393,14 @@ class Bridge:
                 raise KakaoError("background_unavailable", "this room requires an approval dialog")
             if not hasattr(self.win, "background_chat"):
                 raise KakaoError("background_unsupported", "background mode is available on macOS only")
+            pinned = True
             with self.win.background_chat(room["title"], guard=self.config) as hwnd:
                 self._background = cfg, hwnd
                 result = run()
+        except Exception as e:
+            if pinned and self.win.background_restore_failed:  # the failure must not hide the unrestored window
+                e.background_restore_failed = True
+            raise
         finally:
             self._background = None
         if self.win.background_restore_failed:

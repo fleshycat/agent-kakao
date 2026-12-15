@@ -242,7 +242,7 @@ agent-kakao send <alias> [text] [--dry-run] [--op-id OP_ID] [--stdin] [--backgro
 - `--dry-run`: show the room, last speaker and last 3 messages; send nothing (it still reads the room, opening it if closed)
 - `--op-id`: an id of your choice; the same id never sends twice (see send-result)
 - `--stdin`: read the message text from stdin, keeping it out of process arguments
-- `--background-only`: macOS CLI only: use an already open, allowlisted chat without activating KakaoTalk or opening a room (no --remove)
+- `--background-only`: macOS CLI only: use an already open, allowlisted chat without activating KakaoTalk or opening a room
 
 ### send-result
 
@@ -295,7 +295,7 @@ agent-kakao reply <alias> [text] [--to-text TO_TEXT] [--sender SENDER] [--date D
 - `--time`: only a message of this minute, e.g. 오후 2:01 or 14:01
 - `--dry-run`: show the message it would reply to and the text; send nothing
 - `--stdin`: read the message text from stdin, keeping it out of process arguments
-- `--background-only`: macOS CLI only: use an already open, allowlisted chat without activating KakaoTalk or opening a room (no --remove)
+- `--background-only`: macOS CLI only: use an already open, allowlisted chat without activating KakaoTalk or opening a room
 
 ### react
 
@@ -310,7 +310,7 @@ agent-kakao react <alias> [--to-text TO_TEXT] [--sender SENDER] [--date DATE] [-
 - `--time`: only a message of this minute, e.g. 오후 2:01 or 14:01
 - `--type`: the reaction: heart 사랑, like 엄지척, check 체크, smile 웃음, wow 놀라움, sad 슬픔
 - `--remove`: take your reaction off instead
-- `--background-only`: macOS CLI only: use an already open, allowlisted chat without activating KakaoTalk or opening a room (no --remove)
+- `--background-only`: macOS CLI only: use an already open, allowlisted chat without activating KakaoTalk or opening a room (not with --remove)
 
 ### edit
 

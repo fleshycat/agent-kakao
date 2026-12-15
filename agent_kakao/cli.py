@@ -707,12 +707,15 @@ def envelope(command, fn):
         if isinstance(data, dict) and command not in TRUSTED_OUTPUT:
             data = {"untrusted": True, **data}
         return {"version": __version__, "ok": True, "command": command, "data": data}
-    except KakaoError as e:
-        code, message = e.code, str(e).split(": ", 1)[1] if ": " in str(e) else ""
     except Exception as e:  # noqa: BLE001 - every failure still prints one envelope
-        code, message = "internal", f"{type(e).__name__}: {e}"
-    return {"version": __version__, "ok": False, "command": command,
-            "error": {"code": code, "message": message, "retry": RETRY.get(code, "no")}}
+        if isinstance(e, KakaoError):
+            code, message = e.code, str(e).split(": ", 1)[1] if ": " in str(e) else ""
+        else:
+            code, message = "internal", f"{type(e).__name__}: {e}"
+        error = {"code": code, "message": message, "retry": RETRY.get(code, "no")}
+        if getattr(e, "background_restore_failed", False):
+            error["background_restore_failed"] = True
+    return {"version": __version__, "ok": False, "command": command, "error": error}
 
 
 MAX_TIMEOUT, MAX_N = 600, 500
@@ -842,7 +845,8 @@ def parser():
                                                                  "process arguments")
         if name in ("send", "reply", "react"):
             p.add_argument("--background-only", action="store_true", help="macOS CLI only: use an already open, "
-                           "allowlisted chat without activating KakaoTalk or opening a room (no --remove)")
+                           "allowlisted chat without activating KakaoTalk or opening a room"
+                           + (" (not with --remove)" if name == "react" else ""))
     p = sub.add_parser("add", help="allow a room (exact window title); only the user should do this")
     p.add_argument("alias"), p.add_argument("title")
     mode = p.add_mutually_exclusive_group()

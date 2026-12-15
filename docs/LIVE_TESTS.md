@@ -141,6 +141,29 @@ Exit status: 0 when nothing failed, 1 on a failure, a stopped run or a message l
 
   `self-update` runs only on a Homebrew install, where it must refuse with `managed_by_homebrew`.
 
+## Background actions on macOS
+
+Test these separately from the live suite. Use an allowlisted one-to-one chat with a consenting tester,
+sending enabled and no approval dialog. The CLI host needs Accessibility and Screen Recording permission.
+Ask the tester to send a unique line, for example `Meet at three?`. Leave it visible in the chat, put another
+chat in front of it, then switch to a Space with no KakaoTalk windows. In Terminal, substitute the test alias
+for `club` and check the target without sending:
+
+```bash
+agent-kakao send club "Background test" --background-only --dry-run
+agent-kakao reply club "Sounds good" --to-text "Meet at three?" --background-only --dry-run
+```
+
+Check that Terminal stays frontmost, the Space never changes and KakaoTalk's previous window selection
+is restored after each command. With the target closed or two windows sharing its title, the dry runs must
+stop without opening a chat. A locked session must not enqueue a send.
+
+Only for a planned live test, restore the initial arrangement and run the two commands once without
+`--dry-run`, observing the room's rate limits. Then run
+`agent-kakao react club --to-text "Meet at three?" --type check --background-only` once. All three actions
+change the chat. Confirm one message, one reply quoting the tester's line and one check on that same line.
+If any result is uncertain, stop and check the chat manually. Do not repeat the action.
+
 ## On Windows
 
 The same suite runs on a Windows PC with KakaoTalk for Windows (Korean or English UI). Install the code under test and

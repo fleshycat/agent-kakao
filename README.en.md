@@ -344,6 +344,18 @@ agent-kakao unsend me --everyone           # about 5 minutes to delete for every
 
 Only the message agent-kakao sent last can change, and only while it is still the room's last message. `ask` waits for another person, so in your own chat it only times out.
 
+**To keep KakaoTalk in the background on macOS**, add `--background-only` to `send`, `reply` or `react --type` in the CLI. It works only in rooms already on your allowlist with sending enabled. It does not support `react --remove`.
+
+```bash
+agent-kakao send club "See you Saturday" --background-only
+agent-kakao reply club "Sounds good" --to-text "How about three?" --background-only
+agent-kakao react club --to-text "Meet at the library" --type check --background-only
+```
+
+The app running the CLI needs Screen Recording permission to match window titles across all Spaces (Core Graphics) against KakaoTalk's Korean **창** (Window) menu. For a room open on another Space, the command can briefly select it within KakaoTalk and restore the previous selection if you haven't intervened.
+
+The command stops if the screen is locked, KakaoTalk is already in front, approval is required, the room is closed or the target is ambiguous. Closed rooms stay closed even with `--dry-run`. The command never queues the action or brings KakaoTalk forward to retry. If you get an error or an `unknown` result, check KakaoTalk and do not resend.
+
 `reply` sends one message as a reply (인용 답장) quoting one loaded message, and `react` puts a reaction (공감) on it, or takes yours off with `--remove`. `--to-text` is required: the message's whole text, or a part of it that only one loaded message has (a whole-text match wins over a partial one). `--sender` (the name as `read` shows it; your own messages are `(나)`), `--date` (`2026-12-13` or `2026년 12월 13일`) and `--time` (`오후 2:01` or `14:01`) narrow it and are optional, because some messages have no date line or an inexact time. A filter never matches a message that lacks that value. Only loaded messages count: `read` shows them, and `history` loads older ones. `--type` is one of `heart` (사랑), `like` (엄지척), `check` (체크), `smile` (웃음), `wow` (놀라움), `sad` (슬픔).
 
 ```bash

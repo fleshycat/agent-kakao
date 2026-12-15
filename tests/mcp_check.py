@@ -75,6 +75,14 @@ def test_every_tool_schema_requires_exactly_its_positionals():
             assert all(not r.startswith("-") for r in schema["required"])
 
 
+def test_cli_background_request_is_never_silently_run_in_the_foreground_over_mcp():
+    with room({"a": ROOM}) as c:
+        replies, _ = serve(c, LIST, call(2, "kakao_send", {"alias": "a", "text": "hello", "background_only": True}))
+        for tool in replies[1]["result"]["tools"]:
+            assert "background_only" not in tool["inputSchema"]["properties"]
+        assert body(replies[2])["error"]["code"] == "invalid_args" and not c.win.sent
+
+
 def test_send_over_mcp_takes_the_lock_and_sends_once():
     with room({"a": ROOM}) as c:
         depths = []

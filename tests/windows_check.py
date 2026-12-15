@@ -389,11 +389,23 @@ def test_background_send_rechecks_the_box_the_window_and_the_guard_before_enter(
     assert not sent(world) and ("posted", box.h, VK_RETURN) not in world.log
 
 
+def test_background_refuses_a_chat_that_is_in_front():
+    win, world, _ = make([Room("방")])
+    _, hwnd = chat(world)
+    box = world.wins[hwnd].find(windows.EDIT_CLASS)
+    assert world.fg == hwnd and code(lambda: win.background_chat("방").__enter__()) == "background_unavailable"
+    world.fg = world.other.h
+    with win.background_chat("방") as pinned:
+        world.fg = hwnd  # the person comes to the chat before Enter
+        assert code(lambda: win.send_text(pinned, "안녕")) == "background_unavailable"
+    assert not sent(world) and box.text == ""
+
+
 def test_background_send_stops_when_kakaotalk_hangs():
     win, world, _ = make([Room("방")])
     _, hwnd = chat(world)
     box = world.wins[hwnd].find(windows.EDIT_CLASS)
-    world.hung = {0x00C2}
+    world.fg, world.hung = world.other.h, {0x00C2}
     with win.background_chat("방") as pinned:
         assert code(lambda: win.send_text(pinned, "안녕")) == "kakao_not_responding"
     assert not sent(world) and ("posted", box.h, VK_RETURN) not in world.log
@@ -414,6 +426,7 @@ def test_background_chat_hands_the_foreground_back_or_says_it_could_not():
     with win.background_chat("방"):
         world.fg = hwnd
     assert world.fg == hwnd and win.background_restore_failed, "not given back, and the result says so"
+    world.fg = world.other.h
     with win.background_chat("방"):
         pass
     assert not win.background_restore_failed, "the flag is per action"
@@ -423,6 +436,7 @@ def test_background_escape_goes_to_the_reply_bar_or_nowhere_never_to_the_chat_wi
     win, world, _ = make([Room("방")])
     _, hwnd = chat(world)
     box = world.wins[hwnd].find(windows.EDIT_CLASS)
+    world.fg = world.other.h
     with win.background_chat("방"):
         win._screen()[1].press(0x1B)  # nothing open: Escape posted to the idle box would close the chat
         assert not [e for e in world.log if e[0] == "posted"]

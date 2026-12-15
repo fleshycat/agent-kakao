@@ -516,6 +516,8 @@ class Win32:
         if (hwnd != self._bg["hwnd"] or self.chat_windows().get(self._bg["title"]) != [hwnd]
                 or self.u.IsIconic(hwnd)):
             raise KakaoError("background_unavailable", "the background chat changed")
+        if self.u.GetForegroundWindow() == hwnd:  # what the person types there would mix with the text
+            raise KakaoError("background_unavailable", "this chat is the window in front; nothing was sent or clicked")
         if self.locked():
             raise KakaoError("screen_locked", "the session is locked")
         if self._bg["guard"] is not None:

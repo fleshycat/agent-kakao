@@ -2,14 +2,19 @@
 No real window, clipboard, mouse or KakaoTalk is touched."""
 import ctypes
 import datetime
+import fnmatch
 import os
 import pathlib
 import tempfile
+import types
 
 from fakes import code, run_all
 import winfakes
 from winfakes import DLL, VK_RETURN, Room, Wnd, fake_ctypes, make
+from agent_kakao import cli
 from agent_kakao.backends import windows
+from agent_kakao.bridge import EXPORT_FILES
+from agent_kakao.messages import export_title
 
 
 def sent(world):
@@ -381,6 +386,16 @@ def test_background_send_rechecks_the_box_the_window_and_the_guard_before_enter(
         box.text = ""
         world.wins[hwnd].title = "바뀐 방"
         assert code(lambda: win.send_text(pinned, "안녕")) == "background_unavailable"
+    assert not sent(world) and ("posted", box.h, VK_RETURN) not in world.log
+
+
+def test_background_send_stops_when_kakaotalk_hangs():
+    win, world, _ = make([Room("방")])
+    _, hwnd = chat(world)
+    box = world.wins[hwnd].find(windows.EDIT_CLASS)
+    world.hung = {0x00C2}
+    with win.background_chat("방") as pinned:
+        assert code(lambda: win.send_text(pinned, "안녕")) == "kakao_not_responding"
     assert not sent(world) and ("posted", box.h, VK_RETURN) not in world.log
 
 
@@ -1169,6 +1184,225 @@ def test_send_file_needs_focus():
     _, hwnd = chat(world)
     world.refuse_fg, world.fg = True, world.other.h
     assert code(lambda: win.send_file(hwnd, "C:\\a.txt")) == "focus_failed"
+
+
+# --- KakaoTalk's own save of a chat (history_export) ---
+
+def saving(older=()):
+    """A chat window for 방 in front of nothing of ours, and an empty folder that goes with the test HOME."""
+    room = Room("방", lines=["2026년 11월 29일 일요일", "[가나] [오후 2:01] 안녕"])
+    room.older = list(older)
+    win, world, _ = make([room])
+    _, hwnd = chat(world)
+    world.fg = world.other.h
+    return win, world, hwnd, pathlib.Path(tempfile.mkdtemp(dir=os.environ["AGENT_KAKAO_HOME"]))
+
+
+def dialogs(world):
+    return [w for w in world.top if w.alive and w.cls == "#32770"]
+
+
+def progress_windows(world, hwnd):
+    return [w for w in world.top if w.cls == windows.CHAT_CLASS and w.owner and w.owner.h == hwnd]
+
+
+def test_export_all_saves_reads_and_deletes_its_file():
+    win, world, hwnd, folder = saving()
+    raw = win.export_all(hwnd, folder)
+    assert export_title(raw) == "방" and "[가나] [오후 2:01] 안녕" in raw
+    assert list(folder.iterdir()) == [] and win.last_load == {"stop_reason": "exported"}
+    assert world.fg == world.other.h and not dialogs(world)
+    progress = progress_windows(world, hwnd)
+    assert progress and not any(w.alive for w in progress), "the progress window is closed"
+    assert not [e for e in world.log if e[0] in ("click", "tap")], "nothing in it is pressed"
+
+
+def test_export_all_keeps_other_files_in_the_folder():
+    win, world, hwnd, folder = saving()
+    (folder / "KakaoTalk_20261129_내가저장.txt").write_text("내 파일", "utf-8")
+    (folder / "agent-kakao-export-old.txt").write_text("지난번 것", "utf-8")
+    win.export_all(hwnd, folder)
+    assert sorted(p.name for p in folder.iterdir()) == ["KakaoTalk_20261129_내가저장.txt", "agent-kakao-export-old.txt"]
+
+
+def test_export_all_never_touches_a_file_already_at_its_path():
+    win, world, hwnd, folder = saving()
+    saved_uuid = windows.uuid
+    windows.uuid = types.SimpleNamespace(uuid4=lambda: types.SimpleNamespace(hex="fixed"))
+    try:
+        (folder / "agent-kakao-export-fixed.txt").write_text("남의 파일", "utf-8")
+        assert code(lambda: win.export_all(hwnd, folder)) == "save_dialog_unexpected"
+    finally:
+        windows.uuid = saved_uuid
+    assert (folder / "agent-kakao-export-fixed.txt").read_text("utf-8") == "남의 파일" and not dialogs(world)
+
+
+def test_export_all_without_a_save_dialog_saves_nothing():
+    win, world, hwnd, folder = saving()
+    world.no_save_dialog = True
+    assert code(lambda: win.export_all(hwnd, folder)) == "save_dialog_not_found"
+    assert len([e for e in world.log if e == ("key", ord("S"), True)]) == windows.SAVE_TRIES
+    assert list(folder.iterdir()) == [] and world.fg == world.other.h
+
+
+def test_export_all_with_an_unexpected_dialog_cancels_it():
+    win, world, hwnd, folder = saving()
+    world.odd_save_dialog = True
+    assert code(lambda: win.export_all(hwnd, folder)) == "save_dialog_unexpected"
+    assert not dialogs(world) and list(folder.iterdir()) == []
+
+
+def test_export_all_ignores_a_save_dialog_of_another_room():
+    win, world, _, folder = saving()
+    world.rooms.append(Room("다른 방"))
+    _, other = chat(world, "다른 방")
+    world.focus = world.wins[other].find(windows.EDIT_CLASS).h
+    world.key(ord("S"), True)  # the person left a save dialog open in another room
+    theirs = dialogs(world)[0]
+    _, hwnd = chat(world)
+    assert export_title(win.export_all(hwnd, folder)) == "방" and theirs.alive
+
+
+def test_export_all_that_never_finishes_times_out_and_cleans_up():
+    win, world, hwnd, folder = saving()
+    world.export_stalls = True
+    start = windows.time.time()
+    assert code(lambda: win.export_all(hwnd, folder)) == "export_timeout"
+    assert windows.time.time() - start > windows.EXPORT_TIMEOUT_S
+    assert list(folder.iterdir()) == [] and not any(w.alive for w in progress_windows(world, hwnd))
+
+
+def test_export_all_that_writes_no_file_gives_up_soon():
+    win, world, hwnd, folder = saving()
+    world.save_click = world.close  # the dialog closes, with neither a file nor a progress window
+    start = windows.time.time()
+    assert code(lambda: win.export_all(hwnd, folder)) == "export_timeout"
+    assert windows.time.time() - start < 30
+
+
+def test_a_hung_kakaotalk_stops_history_and_send():
+    win, world, hwnd, folder = saving()
+    world.hung = True
+    for call in (lambda: win.export_all(hwnd, folder), lambda: win.read_all(hwnd), lambda: win.send_text(hwnd, "안녕")):
+        assert code(call) == "kakao_not_responding"
+    assert not dialogs(world) and not sent(world) and cli.RETRY["kakao_not_responding"] == "wait"
+
+
+def test_export_all_cancels_a_save_dialog_that_does_not_answer():
+    for hung, failure in (({0x00C2}, "save_dialog_unexpected"), ({0x00F5}, "export_timeout")):
+        win, world, hwnd, folder = saving()
+        world.hung = hung
+        assert code(lambda: win.export_all(hwnd, folder)) == failure
+        assert not dialogs(world) and list(folder.iterdir()) == []
+
+
+def test_send_file_cancels_a_picker_that_does_not_answer():
+    for hung, failure in (({0x000C}, "picker_unexpected"), ({0x00F5}, "file_dialog_not_found")):
+        win, world, hwnd, folder = saving()
+        world.hung = hung
+        assert code(lambda: win.send_file(hwnd, "C:\\a.txt")) == failure and not dialogs(world)
+        assert not [e for e in world.log if e[0] == "file_sent"]
+
+
+def test_export_all_reads_and_deletes_a_save_that_went_to_the_dialogs_own_folder():
+    win, world, hwnd, folder = saving()
+    world.save_folder, world.save_deaf = tempfile.mkdtemp(), True
+    other = pathlib.Path(world.save_folder)
+    (other / "KakaoTalk_내가저장.txt").write_text("내 것", "utf-8")
+    assert export_title(win.export_all(hwnd, folder)) == "방"
+    assert [f.name for f in other.iterdir()] == ["KakaoTalk_내가저장.txt"] and list(folder.iterdir()) == []
+
+
+def test_export_all_says_where_a_save_it_cannot_find_may_be():
+    win, world, hwnd, folder = saving()
+    world.save_folder, world.save_deaf, seen = tempfile.mkdtemp(), True, win._dialog_default
+    win._dialog_default = lambda d, n: (None, seen(d, n)[1])  # the address bar names no path, as for Documents
+    assert code(lambda: win.export_all(hwnd, folder)) == "export_timeout"
+    assert "KakaoTalk_방.txt" in win.export_lost and world.save_folder in win.export_lost
+    world.save_deaf = False
+    win.export_all(hwnd, folder)
+    assert win.export_lost is None, "a save that worked leaves nothing"
+
+
+def test_open_room_gives_everything_back_when_kakaotalk_hangs():
+    win, world, _ = make([Room("방")])
+    world.hung = {0x000C}
+    assert code(lambda: win.open_room("방")) == "kakao_not_responding" and world.fg == world.other.h
+    attached = [e[1:] for e in world.log if e[0] == "attach"]
+    assert sorted(t for t, on in attached if on) == sorted(t for t, on in attached if not on) != []
+
+
+def test_export_all_never_deletes_a_file_that_was_in_the_dialogs_folder():
+    win, world, hwnd, folder = saving()
+    world.save_folder = tempfile.mkdtemp()
+    mine = pathlib.Path(world.save_folder) / "KakaoTalk_방.txt"
+    mine.write_text("내 것", "utf-8")
+    win.export_all(hwnd, folder)
+    assert mine.read_text("utf-8") == "내 것" and list(folder.iterdir()) == []
+
+
+def test_export_all_names_its_file_as_the_sweep_expects():
+    win, world, hwnd, folder = saving()
+    win.export_all(hwnd, folder)
+    saved = next(x[1] for x in world.log if x[0] == "saved")
+    assert fnmatch.fnmatchcase(pathlib.Path(saved).name, EXPORT_FILES)
+
+
+def test_export_all_of_a_file_that_is_not_utf8():
+    win, world, hwnd, folder = saving()
+    world.export_encoding = "cp949"
+    assert code(lambda: win.export_all(hwnd, folder)) == "export_unreadable"
+    assert list(folder.iterdir()) == []
+
+
+def test_export_all_reads_a_file_with_a_bom():
+    win, world, hwnd, folder = saving()
+    world.export_encoding = "utf-8-sig"
+    assert export_title(win.export_all(hwnd, folder)) == "방"
+
+
+def test_export_all_with_a_draft_presses_nothing():
+    win, world, hwnd, folder = saving()
+    world.wins[hwnd].find(windows.EDIT_CLASS).text = "쓰다 만 글"
+    assert code(lambda: win.export_all(hwnd, folder)) == "input_not_empty"
+    assert not [e for e in world.log if e[0] == "key"]
+
+
+def test_export_all_presses_ctrl_s_again_only_into_the_chat_window():
+    win, world, hwnd, folder = saving()
+    world.no_save_dialog, real = True, world.key
+
+    def key(vk, ctrl):  # the person clicks back into their own app while the save dialog is awaited
+        real(vk, ctrl)
+        if ctrl and vk == ord("S"):
+            world.fg, world.focus = world.other.h, None
+    world.key = key
+    assert code(lambda: win.export_all(hwnd, folder)) == "focus_failed"
+    assert len([e for e in world.log if e == ("key", ord("S"), True)]) == 1 and list(folder.iterdir()) == []
+
+
+def test_export_all_cancels_every_save_dialog_its_presses_opened():
+    win, world, hwnd, folder = saving()
+    real, presses = world.key, []
+
+    def key(vk, ctrl):  # the first press's dialog is slow and shows up with the second press's own
+        if not (ctrl and vk == ord("S")):
+            return real(vk, ctrl)
+        presses.append(vk)
+        world.log.append(("key", vk, ctrl))
+        if len(presses) == 2:
+            world.open_save(world.wins[hwnd])
+            world.open_save(world.wins[hwnd])
+    world.key = key
+    assert export_title(win.export_all(hwnd, folder)) == "방"
+    assert len(presses) == 2 and dialogs(world) == [] and list(folder.iterdir()) == []
+
+
+def test_export_all_needs_focus():
+    win, world, hwnd, folder = saving()
+    world.refuse_fg = True
+    assert code(lambda: win.export_all(hwnd, folder)) == "focus_failed"
+    assert not [e for e in world.log if e[0] == "key"]
 
 
 # --- construction, approval, what is not there yet ---

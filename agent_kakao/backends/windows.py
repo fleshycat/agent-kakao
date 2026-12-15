@@ -1,10 +1,11 @@
 """KakaoTalk for Windows automation: windows, clipboard, keys, clicks and pixel checks. Knows nothing of allowlists or limits."""
+import contextlib
 import ctypes
 import os
 import pathlib
 import re
 import time
-from contextlib import contextmanager
+import uuid
 from ctypes import wintypes as w
 from ..errors import KakaoError
 from ..messages import PROMO_WORDS, overview, parse, same_text, when
@@ -20,7 +21,13 @@ MAIN_TITLES = ("카카오톡", "KakaoTalk")
 CHAT_PANEL_ID, SEARCH_EDIT_ID, ROOM_LIST_ID = 1150, 100, 1003
 ROW_FIRST_Y, ROW_HEIGHT, MAX_ROWS_TRIED = 36, 72, 5
 HISTORY_MAX_ROUNDS, HISTORY_STABLE_ROUNDS = 400, 4
+# KakaoTalk's own save of a chat (Ctrl+S, export_all). Seen on 26.10.0.5364: the dialog opened in 0.5 to 4 s, the
+# file was whole 0.4 s after Save, and a 300x227 progress window stays until closed.
+SAVE_NAME_ID, SAVE_TRIES, SAVE_WAIT_S, FOCUS_TRIES = 1001, 3, 6, 5
+EXPORT_TIMEOUT_S, EXPORT_STABLE_S, EXPORT_NO_FILE_S, EXPORT_PREFIX = 120, 1.0, 10, "agent-kakao-export-"
+PROGRESS_SIZE = ((250, 360), (180, 280))  # (width, height) ranges of the progress window
 APPROVE_TIMEOUT_MS = 120_000
+SEND_TIMEOUT_MS = 15_000  # a slow PC may take seconds to open a room; a window that answers takes milliseconds
 
 
 class Win32:
@@ -55,8 +62,8 @@ class Win32:
         u.GetKeyboardState.argtypes = [ctypes.POINTER(ctypes.c_ubyte)]
         u.SetKeyboardState.argtypes = [ctypes.POINTER(ctypes.c_ubyte)]
         u.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
-        u.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
-        u.SendMessageW.restype = ctypes.c_ssize_t
+        u.SendMessageTimeoutW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM, w.UINT, w.UINT, ctypes.POINTER(ctypes.c_size_t)]
+        u.SendMessageTimeoutW.restype = ctypes.c_ssize_t
         u.OpenClipboard.argtypes = [w.HWND]
         u.GetClipboardData.argtypes = [w.UINT]
         u.GetClipboardData.restype = w.HANDLE
@@ -242,7 +249,7 @@ class Win32:
         self.last_load = {"stop_reason": "limit"}  # why loading stopped, for Bridge; never proof the history is whole
         for _ in range(HISTORY_MAX_ROUNDS):
             for _ in range(10):
-                self.u.SendMessageW(control, 0x020A, 120 << 16, point)
+                self._send(control, 0x020A, 120 << 16, point)
                 time.sleep(0.02)
             time.sleep(0.4)
             longer = self.read_raw(hwnd)
@@ -281,10 +288,21 @@ class Win32:
         finally:
             self._set_clip(previous)
 
+    def _send(self, hwnd, message, wparam, lparam, required=True):
+        """SendMessage that gives up after SEND_TIMEOUT_MS, so a KakaoTalk that hangs cannot hold the UI lock for good.
+        Then it raises kakao_not_responding, or returns None when not required: the caller checks the outcome itself.
+        Never used after the Enter that sends, so the error always means nothing was sent."""
+        result = ctypes.c_size_t()
+        if self.u.SendMessageTimeoutW(hwnd, message, wparam, lparam, 0, SEND_TIMEOUT_MS, ctypes.byref(result)):
+            return result.value
+        if required:
+            raise KakaoError("kakao_not_responding", f"KakaoTalk did not answer in {SEND_TIMEOUT_MS // 1000}s; stopped")
+        return None
+
     def _input_text(self, edit):
-        size = self.u.SendMessageW(edit, self.WM_GETTEXTLENGTH, 0, 0) + 1
+        size = self._send(edit, self.WM_GETTEXTLENGTH, 0, 0) + 1
         buf = ctypes.create_unicode_buffer(size)
-        self.u.SendMessageW(edit, self.WM_GETTEXT, size, ctypes.addressof(buf))
+        self._send(edit, self.WM_GETTEXT, size, ctypes.addressof(buf))
         return buf.value.replace("\r\n", "\n").replace("\r", "\n")
 
     def check_input(self, hwnd):
@@ -343,16 +361,16 @@ class Win32:
             time.sleep(0.25)
         raise KakaoError("search_unavailable")
 
-    def _search(self, edit, text):
+    def _search(self, edit, text, required=True):
         buf = ctypes.create_unicode_buffer(text)
-        self.u.SendMessageW(edit, self.WM_SETTEXT, 0, ctypes.addressof(buf))
+        self._send(edit, self.WM_SETTEXT, 0, ctypes.addressof(buf), required)
         en_change = (0x0300 << 16) | self.u.GetDlgCtrlID(edit)
-        self.u.SendMessageW(self.u.GetParent(edit), 0x0111, en_change, edit)
+        self._send(self.u.GetParent(edit), 0x0111, en_change, edit, required)
 
     def _double_click(self, hwnd, x, y):
         point = (y << 16) | x
         for message, wparam in ((0x0201, 1), (0x0202, 0), (0x0203, 1), (0x0202, 0)):
-            self.u.SendMessageW(hwnd, message, wparam, point)
+            self._send(hwnd, message, wparam, point)
 
     def open_room(self, title):
         """Search the chat list and open the room whose window title matches exactly.
@@ -389,7 +407,7 @@ class Win32:
             raise KakaoError("room_not_found", f"no room with exactly this title. {hint}")
         finally:
             if edit:
-                self._search(edit, "")
+                self._search(edit, "", required=False)  # the rest of this cleanup must run
             # Only an attached thread may hand the foreground back.
             if previous and previous != main:
                 self.u.SetForegroundWindow(previous)
@@ -454,7 +472,7 @@ class Win32:
             time.sleep(0.25)
             if self._input_text(edit) != text or self.u.GetForegroundWindow() != hwnd:
                 empty = ctypes.create_unicode_buffer("")
-                self.u.SendMessageW(edit, self.WM_SETTEXT, 0, ctypes.addressof(empty))
+                self._send(edit, self.WM_SETTEXT, 0, ctypes.addressof(empty))
                 raise KakaoError("paste_mismatch", "the input box did not match the text; Enter was not pressed")
             self._tap(self.VK_RETURN)
             entered = True
@@ -478,7 +496,7 @@ class Win32:
         """Put text in the (empty) input box and post Enter, only when the box holds exactly text (and, for a reply,
         the reply bar still shows). Every error comes before Enter."""
         buf = ctypes.create_unicode_buffer(text.replace("\n", "\r"))  # RichEdit keeps paragraphs as \r
-        self.u.SendMessageW(edit, 0x00C2, 1, ctypes.addressof(buf))  # EM_REPLACESEL, undoable
+        self._send(edit, 0x00C2, 1, ctypes.addressof(buf))  # EM_REPLACESEL, undoable
         time.sleep(0.25)
         try:
             if self._input_text(edit) != text or (reply and not self._replying(hwnd)):
@@ -486,7 +504,7 @@ class Win32:
             self._check_background(hwnd)
         except BaseException:
             empty = ctypes.create_unicode_buffer("")
-            self.u.SendMessageW(edit, self.WM_SETTEXT, 0, ctypes.addressof(empty))
+            self._send(edit, self.WM_SETTEXT, 0, ctypes.addressof(empty), required=False)  # keep the first error
             raise
         self._key_to(edit, self.VK_RETURN)
         time.sleep(0.3)
@@ -509,7 +527,7 @@ class Win32:
         self.u.GetWindowThreadProcessId(b, ctypes.byref(pb))
         return pa.value == pb.value
 
-    @contextmanager
+    @contextlib.contextmanager
     def background_chat(self, title, guard=None):
         """Pin one already open, not minimized chat window, without opening a room or bringing anything forward.
         If KakaoTalk took the foreground anyway, it is handed back to the window that had it; when that fails,
@@ -762,9 +780,10 @@ class Win32:
         return self.u.GetWindow(hwnd, 4)  # GW_OWNER
 
     def _control_text(self, hwnd):
-        size = self.u.SendMessageW(hwnd, self.WM_GETTEXTLENGTH, 0, 0) + 1
+        """A dialog control's text, or "" when it does not answer: callers then close the dialog as not theirs."""
+        size = (self._send(hwnd, self.WM_GETTEXTLENGTH, 0, 0, required=False) or 0) + 1
         buf = ctypes.create_unicode_buffer(size)
-        self.u.SendMessageW(hwnd, self.WM_GETTEXT, size, ctypes.addressof(buf))
+        self._send(hwnd, self.WM_GETTEXT, size, ctypes.addressof(buf), required=False)
         return buf.value
 
     def send_file(self, hwnd, path):
@@ -796,11 +815,11 @@ class Win32:
                        if self._text(self.u.GetClassNameW, k) == "Button" and self.u.GetDlgCtrlID(k) == 1), None)
             buf = ctypes.create_unicode_buffer(path)
             if name:
-                self.u.SendMessageW(name, self.WM_SETTEXT, 0, ctypes.addressof(buf))
+                self._send(name, self.WM_SETTEXT, 0, ctypes.addressof(buf), required=False)
             if not name or not ok or self._control_text(name) != path:
                 self.u.PostMessageW(picker, 0x0111, 2, 0)  # IDCANCEL
                 raise KakaoError("picker_unexpected", "could not type the path into the file picker; nothing sent")
-            self.u.SendMessageW(ok, 0x00F5, 0, 0)  # BM_CLICK
+            self._send(ok, 0x00F5, 0, 0, required=False)  # BM_CLICK; an error box holds it until closed
             dialog = None
             for _ in range(50):
                 time.sleep(0.1)
@@ -813,7 +832,8 @@ class Win32:
             if not dialog:
                 if self.u.IsWindow(picker):
                     self.u.PostMessageW(picker, 0x0111, 2, 0)  # only the picker this call opened
-                raise KakaoError("file_dialog_not_found", "KakaoTalk did not show its send dialog; nothing sent")
+                raise KakaoError("file_dialog_not_found", "KakaoTalk did not show its send dialog; nothing sent. If that "
+                                 "dialog still appears, close it: Enter would send the file")
             rect = self._rect(dialog)
             if not (200 <= rect.right - rect.left <= 420 and 120 <= rect.bottom - rect.top <= 600):
                 raise KakaoError("file_dialog_not_found", "the new window does not look like the send dialog; nothing sent")
@@ -834,6 +854,132 @@ class Win32:
             self._tap(self.VK_RETURN)  # the dialog's only button: "send N files"
             time.sleep(0.5)
         finally:
+            if previous_window and previous_window != hwnd:
+                self.u.SetForegroundWindow(previous_window)
+
+    def _dialog_default(self, dialog, name):
+        """(file, where) a save dialog writes to if it ignores a new name: its suggested name in the folder its address
+        bar shows. file is None when the bar shows no path (it names Documents, say) or the file is already there
+        (then it is the person's); where says the place in words either way."""
+        address = next((t for k in self._children(dialog) if self._text(self.u.GetClassNameW, k) == "ToolbarWindow32"
+                        and ": " in (t := self._control_text(k))), "")
+        suggested, folder = self._control_text(name), pathlib.Path(address.partition(": ")[2])
+        suggested = suggested if suggested.lower().endswith(".txt") else suggested + ".txt"
+        f = folder / suggested
+        return f if address and folder.is_absolute() and not f.exists() else None, f"{suggested} ({address or '?'})"
+
+    def export_all(self, hwnd, folder):
+        """The room's whole history through KakaoTalk's own save (Ctrl+S): the same text a copy gives, after a header
+        line. It is saved to a new file of its own in folder, read, then deleted; nothing else in folder is touched.
+        Only a save dialog this chat window owns and this call opened is used, and the progress window the save
+        leaves is closed (WM_CLOSE), never pressed. export_lost then says where a saved chat may be left that this call
+        could not read or delete, or is None."""
+        self.export_lost = None
+        edit = self.check_input(hwnd)
+        previous_window = self.u.GetForegroundWindow()
+        target = pathlib.Path(folder) / f"{EXPORT_PREFIX}{uuid.uuid4().hex}.txt"
+        dialog = progress = stray = where = text = None
+        ours = False  # only a file this call asked KakaoTalk to write is ever deleted
+        before = set(self._process_windows(hwnd, "#32770"))
+
+        def alive(h):
+            return h and self.u.IsWindow(h) and self.u.IsWindowVisible(h)
+
+        def new_dialogs():  # owned by this chat window and opened since this call began; one elsewhere saves another room
+            return [d for d in self._process_windows(hwnd, "#32770") if d not in before and self._owner(d) == hwnd]
+
+        def saved():  # stray: the dialog's own name in its own folder, should it save there after all
+            return stray if stray and stray.exists() and not target.exists() else target
+
+        def size():
+            try:
+                return saved().stat().st_size
+            except OSError:
+                return -1
+
+        def is_progress(h):  # the save's own window: owned by this chat, about the size it was seen at
+            rect = self._rect(h)
+            (w_lo, w_hi), (h_lo, h_hi) = PROGRESS_SIZE
+            return (h != hwnd and self._owner(h) == hwnd and w_lo <= rect.right - rect.left <= w_hi
+                    and h_lo <= rect.bottom - rect.top <= h_hi)
+        try:
+            for _ in range(FOCUS_TRIES):
+                if self._focus(hwnd, edit):
+                    break
+                time.sleep(0.5)
+            else:
+                raise self._focus_failed("could not focus the chat window; nothing saved")
+            for _ in range(SAVE_TRIES):
+                dialog = next(iter(new_dialogs()), None)  # the last press's dialog, a moment late
+                if dialog:
+                    break
+                if self.u.GetForegroundWindow() != hwnd:  # every press goes to the chat window, checked just before
+                    raise self._focus_failed("the chat window lost the foreground; nothing saved")
+                self.u.keybd_event(self.VK_CONTROL, 0, 0, 0)
+                self._tap(ord("S"))
+                self.u.keybd_event(self.VK_CONTROL, 0, 2, 0)
+                deadline = time.time() + SAVE_WAIT_S
+                while not dialog and time.time() < deadline:
+                    time.sleep(0.1)
+                    dialog = next(iter(new_dialogs()), None)
+                if dialog:
+                    break
+            if not dialog:
+                raise KakaoError("save_dialog_not_found", "KakaoTalk did not open its save dialog; nothing saved")
+            time.sleep(0.6)
+            name = next((k for k in self._children(dialog) if self._text(self.u.GetClassNameW, k) == "Edit"
+                         and self.u.GetDlgCtrlID(k) == SAVE_NAME_ID and self.u.IsWindowVisible(k)), None)
+            save = next((k for k in self._children(dialog)
+                         if self._text(self.u.GetClassNameW, k) == "Button" and self.u.GetDlgCtrlID(k) == 1), None)
+            buf = ctypes.create_unicode_buffer(str(target))
+            if name:
+                stray, where = self._dialog_default(dialog, name)
+                # Not WM_SETTEXT: the box then shows the new path, but the dialog is not told and saves under its own
+                # name in its last folder. Replacing the selection tells it, as typing does.
+                self._send(name, 0x00B1, 0, -1, required=False)  # EM_SETSEL, all
+                self._send(name, 0x00C2, 0, ctypes.addressof(buf), required=False)  # EM_REPLACESEL
+            if not name or not save or self._control_text(name) != str(target) or target.exists():
+                raise KakaoError("save_dialog_unexpected", "could not type a new file name into the save dialog; "
+                                 "nothing saved")
+            others = set(self._process_windows(hwnd, CHAT_CLASS))
+            ours = True
+            self._send(save, 0x00F5, 0, 0, required=False)  # BM_CLICK; an error box holds it until closed
+            deadline, last, since = time.time() + EXPORT_TIMEOUT_S, -1, time.time()
+            while True:
+                time.sleep(0.1)
+                if progress is None:
+                    progress = next((h for h in self._process_windows(hwnd, CHAT_CLASS)
+                                     if h not in others and is_progress(h)), None)
+                now = size()
+                # No file yet, but a dialog or the progress window is up: a long chat may still be on its way.
+                if now != last or (now < 0 and (alive(dialog) or alive(progress))):
+                    last, since = now, time.time()
+                elif now < 0 and time.time() - since >= EXPORT_NO_FILE_S:
+                    raise KakaoError("export_timeout", "KakaoTalk closed its save dialog, but no file came")
+                elif last > 0 and time.time() - since >= EXPORT_STABLE_S and not alive(dialog):
+                    break
+                if time.time() > deadline:
+                    raise KakaoError("export_timeout", f"KakaoTalk's save did not finish in {EXPORT_TIMEOUT_S}s")
+            try:
+                text = saved().read_bytes().decode("utf-8-sig")
+            except (OSError, UnicodeDecodeError):
+                raise KakaoError("export_unreadable", "KakaoTalk's saved chat could not be read as UTF-8 text") from None
+            self.last_load = {"stop_reason": "exported"}  # why loading stopped, as read_all reports it
+            return text
+        finally:
+            for d in {dialog, *new_dialogs()}:  # a slow press can open a second one after ours
+                if alive(d):
+                    self.u.PostMessageW(d, 0x0111, 2, 0)  # IDCANCEL, only dialogs this call's presses opened
+            if alive(progress):
+                self.u.PostMessageW(progress, 0x0010, 0, 0)  # WM_CLOSE: its buttons open a folder or confirm
+            if ours:
+                f = saved()  # stray only when nothing is at target: else a file there is not this call's
+                with contextlib.suppress(OSError):
+                    f.unlink(missing_ok=True)
+                if f == stray and f.exists():
+                    self.export_lost = str(f)
+                elif text is None:  # it may have gone elsewhere, or still be on its way
+                    self.export_lost = where
             if previous_window and previous_window != hwnd:
                 self.u.SetForegroundWindow(previous_window)
 
@@ -980,7 +1126,7 @@ class Win32:
             raise KakaoError("room_not_found", "no chat-list row with exactly this title")
         finally:
             if edit and self.u.IsWindow(edit):
-                self._search(edit, "")
+                self._search(edit, "", required=False)  # the rest of this cleanup must run
             scr.move(*cursor)
 
     CHIP_Y = 152  # middle of the filter chips row, in main-window pixels: where clicks go
@@ -1824,7 +1970,7 @@ class Win32:
             edit = self._child(hwnd, EDIT_CLASS)
             if self._input_text(edit) not in INPUT_PLACEHOLDERS + (self.REPLY_PLACEHOLDER,):
                 empty = ctypes.create_unicode_buffer("")
-                self.u.SendMessageW(edit, self.WM_SETTEXT, 0, ctypes.addressof(empty))
+                self._send(edit, self.WM_SETTEXT, 0, ctypes.addressof(empty))
         except KakaoError:
             pass
 

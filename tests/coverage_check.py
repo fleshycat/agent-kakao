@@ -144,6 +144,165 @@ def test_history_without_backend_reason_is_unknown():
         assert cov["stop_reason"] == "unknown" and cov["complete"] is False
 
 
+# --- history through KakaoTalk's own save (history_export) ---
+
+class ExportWin(FakeWin):
+    """A FakeWin with KakaoTalk's own save: the header, then the whole history (or export_lines)."""
+    head = export_error = export_lines = None
+
+    def export_all(self, hwnd, folder):
+        self.calls.append(("export_all", folder))
+        if self.export_error:
+            raise KakaoError(self.export_error)
+        self.last_load = {"stop_reason": "exported"}
+        head = self.head if self.head is not None else f"{self.title} 님과 카카오톡 대화"
+        body = self.export_lines if self.export_lines is not None else self.older + self.lines
+        return "\r\n".join([head, "저장한 날짜 : 2026-11-29 10:00:00", ""] + body)
+
+    def read_all(self, hwnd):
+        self.last_load = {"stop_reason": "no_new_rows"}
+        return super().read_all(hwnd)
+
+
+def texts(c):
+    return [m["text"] for m in c.b.saved("a")]
+
+
+def test_history_export_is_off_by_default():
+    with room({"a": ROOM}, win=ExportWin()) as c:
+        c.win.older, c.win.lines = lines(3), lines(2, 10)  # the window's copy starts with its date line too
+        out = c.b.history("a")
+        assert out["source"] == "scroll" and "export_error" not in out and not c.win.calls
+
+
+def test_history_export_reads_the_save_when_switched_on():
+    with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+        c.win.older, c.win.lines = lines(3), lines(2, 10)
+        out = c.b.history("a")
+        assert out["messages"] == 5 and out["source"] == "export" and "export_error" not in out
+        assert out["coverage"]["stop_reason"] == "exported" and out["coverage"]["complete"] is False
+        assert c.win.calls == [("export_all", c.tmp / "saved-chats")] and (c.tmp / "saved-chats").is_dir()
+
+
+def test_history_export_falls_back_to_scrolling():
+    for failure in ("save_dialog_not_found", "focus_failed", "input_not_empty", "export_timeout"):
+        with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+            c.win.older, c.win.lines, c.win.export_error = lines(3), lines(2, 10), failure
+            out = c.b.history("a")
+            assert (out["source"], out["export_error"]) == ("scroll", failure) and out["messages"] == 5
+            assert out["coverage"]["stop_reason"] == "no_new_rows"
+
+
+def test_history_export_of_a_window_without_an_input_box_scrolls():
+    with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+        c.win.lines, c.win.export_error = lines(2), "control_not_found"  # a room you cannot write in
+        out = c.b.history("a")
+        assert (out["source"], out["export_error"], out["messages"]) == ("scroll", "control_not_found", 2)
+
+
+def test_history_export_passes_other_errors_on():
+    with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+        c.win.lines, c.win.export_error = lines(2), "kakao_not_running"
+        assert code(lambda: c.b.history("a")) == "kakao_not_running" and c.b.saved("a") == []
+
+
+def test_history_export_of_another_room_is_not_logged():
+    for head, failure in (("다른 방 님과 카카오톡 대화", "export_room_mismatch"), ("Talk with 방", "export_unreadable")):
+        with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+            c.win.lines, c.win.head = lines(2), head
+            c.win.export_lines = [DAY, "[상대] [오후 1:00] 다른 방 글"] + lines(2)[1:]
+            out = c.b.history("a")
+            assert out["export_error"] == failure and "다른 방 글" not in texts(c)
+
+
+def test_history_export_keeps_full_text_but_ends_like_the_window():
+    old_full, new_full = "나" * 600, "가" * 600
+    new_cut = new_full[:500] + "..."
+    with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+        c.win.export_lines = [DAY, f"[상대] [오후 1:00] {old_full}", f"[상대] [오후 1:01] {new_full}"]
+        c.win.lines = [DAY, f"[상대] [오후 1:01] {new_cut}"]
+        assert c.b.history("a")["source"] == "export" and texts(c) == [old_full, new_cut]
+        c.win.lines.append("[상대] [오후 1:02] 새 글")
+        assert c.b.read("a")["new_count"] == 1 and texts(c) == [old_full, new_cut, "새 글"]
+
+
+def test_history_export_merged_into_a_longer_log_adds_no_message_twice():
+    full = "가" * 600
+    with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+        c.win.lines = [*lines(6), f"[상대] [오후 1:30] {full[:497]}..."]
+        c.b.read("a")
+        before = texts(c)
+        c.win.export_lines = [DAY, f"[상대] [오후 1:30] {full}", "[상대] [오후 1:31] 새 글"]  # older ones cleared on the PC
+        c.win.lines = [DAY, "[상대] [오후 1:31] 새 글"]
+        out = c.b.history("a")
+        assert out["source"] == "export" and out["coverage"]["merged_with_log"]
+        assert texts(c) == before + ["새 글"]
+
+
+def test_history_sweeps_saved_chats_a_killed_run_left():
+    for switch in (True, False):
+        with room({"a": ROOM}, win=ExportWin(), history_export=switch) as c:
+            folder = c.tmp / "saved-chats"
+            folder.mkdir()
+            mine, theirs = folder / f"agent-kakao-export-{'0a' * 16}.txt", folder / "agent-kakao-export-내것.txt"
+            mine.write_text("대화", "utf-8")
+            theirs.write_text("남의 파일", "utf-8")
+            c.win.lines = lines(2)
+            assert "export_leftover" not in c.b.history("a")
+            assert list(folder.iterdir()) == [theirs]
+
+
+def test_history_tells_of_a_saved_chat_it_could_not_delete():
+    for failure in (None, "export_timeout"):
+        with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+            stuck = c.tmp / "saved-chats" / f"agent-kakao-export-{'0a' * 16}.txt"
+            stuck.mkdir(parents=True)  # unlink fails on a folder, as it does on a file KakaoTalk still holds
+            c.win.lines, c.win.export_error = lines(2), failure
+            out = c.b.history("a")
+            assert out["export_leftover"] == [str(stuck)] and out["messages"] == 2
+
+
+def test_history_tells_where_a_failed_save_may_have_gone():
+    with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+        c.win.lines, c.win.export_error, c.win.export_lost = lines(2), "export_timeout", "KakaoTalk_방.txt (주소: 문서)"
+        assert c.b.history("a")["export_leftover"] == ["KakaoTalk_방.txt (주소: 문서)"]
+
+
+def test_history_export_that_stops_short_falls_back():
+    with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+        c.win.lines = lines(6)
+        c.win.export_lines = lines(1)
+        out = c.b.history("a")
+        assert out["export_error"] == "export_incomplete" and out["messages"] == 6
+
+
+def test_history_export_without_backend_support_scrolls():
+    with room({"a": ROOM}, history_export=True) as c:
+        c.win.lines = lines(2)
+        out = c.b.history("a")
+        assert out["source"] == "scroll" and "export_error" not in out
+
+
+def test_history_export_closes_a_room_it_opened():
+    with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+        c.win.title, c.win.openable, c.win.lines = None, {"방"}, lines(2)
+        assert c.b.history("a")["source"] == "export" and c.win.closed == [1]
+
+
+def test_history_export_of_an_empty_room():
+    with room({"a": ROOM}, win=ExportWin(), history_export=True) as c:
+        out = c.b.history("a")
+        assert out["source"] == "export" and out["messages"] == 0 and out["first"] is None
+
+
+def test_doctor_shows_history_export():
+    with room({}) as c:
+        detail = lambda: next(x for x in cli.doctor(c.b)["checks"] if x["check"] == "config")["detail"]  # noqa: E731
+        assert "history_export=False" in detail()
+        c.config(history_export=True)
+        assert "history_export=True" in detail()
+
+
 def test_recent_coverage_per_room():
     now = datetime.datetime.now()
 
@@ -276,8 +435,8 @@ def test_windows_history_reports_why_loading_stopped():
         def GetWindowRect(self, *a):
             pass
 
-        def SendMessageW(self, *a):
-            pass
+        def SendMessageTimeoutW(self, *a):
+            return 1
     win = object.__new__(windows.Win32)
     win.u, win._child = User32(), lambda hwnd, cls: 1
     saved_sleep = windows.time.sleep

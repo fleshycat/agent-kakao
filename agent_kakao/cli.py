@@ -847,7 +847,7 @@ def parser():
             p.add_argument("--stdin", action="store_true", help="read the message text from stdin, keeping it out of "
                                                                  "process arguments")
         if name in ("send", "reply", "react"):
-            p.add_argument("--background-only", action="store_true", help="macOS CLI only: use an already open, "
+            p.add_argument("--background-only", action="store_true", help="CLI only: use an already open, "
                            "allowlisted chat without activating KakaoTalk or opening a room"
                            + (" (not with --remove)" if name == "react" else ""))
     p = sub.add_parser("add", help="allow a room (exact window title); only the user should do this")

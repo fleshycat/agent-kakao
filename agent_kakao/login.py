@@ -40,8 +40,17 @@ def _validate(account, password):
         raise KakaoError("invalid_credentials")
 
 
-def _prompt():
+def _interactive():
     if not sys.stdin.isatty():
+        return False
+    if sys.platform != "win32":
+        return True
+    from .backends.windows import is_console
+    return is_console(sys.stdin)
+
+
+def _prompt():
+    if not _interactive():
         raise KakaoError("terminal_required")
     with warnings.catch_warnings():
         # getpass normally warns and falls back to echoing the input on a broken terminal.

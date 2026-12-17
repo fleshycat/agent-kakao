@@ -6,6 +6,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import warnings
 from unittest.mock import Mock, call, patch
 
@@ -54,7 +55,11 @@ def test_save_requires_hidden_prompts_and_never_echoes_bad_arguments():
                      ("save", "--submit"), ("fill", "--sub")]:
             assert command(c, api, *args)["code"] == "invalid_args"
         assert not api.mock_calls
-        with patch.object(sys.stdin, "isatty", return_value=True):
+        # NUL is a tty to isatty() on Windows, but nobody can type into it.
+        with (patch.object(sys, "platform", "win32"), patch.object(sys.stdin, "isatty", return_value=True),
+              patch.object(windows, "is_console", return_value=False), patch.object(getpass, "getpass") as prompts):
+            assert code(login._prompt) == "terminal_required" and not prompts.called
+        with patch.object(login, "_interactive", return_value=True):
             def insecure(prompt):
                 warnings.warn(USER + PASSWORD, getpass.GetPassWarning)
                 raise AssertionError("echo fallback reached")
@@ -218,6 +223,9 @@ def test_native_bindings_without_accessing_a_real_vault():
         assert not maclogin.verified(os.getpid())
     elif sys.platform == "win32":
         assert winlogin._vault().CredReadW.argtypes[0] == ctypes.c_wchar_p
+        with open(os.devnull) as nul, tempfile.TemporaryFile("w+") as file:
+            assert nul.isatty() and not windows.is_console(nul) and not windows.is_console(file)
+        assert not windows.is_console(nul) and not windows.is_console(io.StringIO())
         assert ctypes.sizeof(winlogin.Credential) == (80 if ctypes.sizeof(ctypes.c_void_p) == 8 else 52)
 
 

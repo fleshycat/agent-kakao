@@ -29,6 +29,16 @@ def static(hwnd=101, rect=(20, 30, 320, 50), **changes):
     return replace(base, **changes)
 
 
+def alert(height=0, **changes):
+    """The alert of KakaoTalk 26.10.0.5364 on Windows 11, as observed: 0 px high when shown, one native child."""
+    return popup(**{"cls": "EVA_Window_Dblclk", "style": 0x94000000, "exstyle": 0x00080088,
+                    "rect": (1600, 1000 - height, 1910, 1000), **changes})
+
+
+def reply_box(**changes):
+    return static(**{"cls": "RICHEDIT50W", "standard_static": False, **changes})
+
+
 class Clock:
     now = 0.0
 
@@ -244,6 +254,76 @@ class Signals(unittest.TestCase):
             with self.subTest(cls=cls):
                 self.desktop.child_map[100] = [static(cls=cls, visible=False)]
                 self.assertFalse(win._candidate(self.desktop, popup()))
+        self.assertEqual(self.desktop.reads, [])
+
+    def unroll(self, *heights, start=0.05, step=0.05, **changes):
+        def grow(height, show=False):
+            self.desktop.windows[100] = alert(height, **changes)
+            if show:
+                self.desktop.emit()
+        self.desktop.child_map[100] = [reply_box()]
+        for index, height in enumerate(heights):
+            self.desktop.at(start + index * step, lambda h=height, first=not index: grow(h, first))
+
+    def test_kakaotalk_alert_that_unrolls_is_reported_once_at_its_full_size(self):
+        self.unroll(0, 16, 56, 97, 138)
+        self.desktop.at(0.6, self.desktop.emit)  # shown again without a hide
+        for preview in (False, True):
+            with self.subTest(preview=preview):
+                result = self.run_events(duration=1.5, preview=preview)
+                self.assertEqual([event["kind"] for event in result], ["status", "popup"])
+                self.assertEqual((result[1]["width"], result[1]["height"]), (310, 138))
+                self.assertEqual(set(result[1]), {"kind", "key", "width", "height"})
+                self.clock.now = 0
+                self.unroll(0, 16, 56, 97, 138)
+        self.assertEqual(self.desktop.reads, [])
+
+    def test_alert_reused_after_a_hide_is_a_new_signal(self):
+        self.unroll(0, 138)
+        self.desktop.at(0.4, lambda: self.desktop.emit(win.EVENT_OBJECT_HIDE))
+        self.unroll(0, 138, start=0.5)
+        self.assertEqual([event["kind"] for event in self.run_events(duration=1)], ["status", "popup", "popup"])
+
+    def test_alert_that_never_unrolls_hides_or_turns_into_something_else_is_dropped(self):
+        def vanish():
+            self.desktop.windows.pop(100)
+
+        def hide():
+            self.desktop.windows[100] = alert(138, visible=False)
+            self.desktop.emit(win.EVENT_OBJECT_HIDE)
+
+        def chat():
+            self.desktop.windows[100] = alert(138, style=0x96CF0000)
+
+        def replaced():
+            self.desktop.process_map[42] = 999
+
+        for change in (lambda: None, vanish, hide, chat, replaced):
+            with self.subTest(change=change):
+                self.clock.now, self.desktop.process_map[42] = 0, 123
+                self.unroll(0, 20)
+                self.desktop.at(0.12, change)
+                # Growing only after the wait is over is not an alert being animated in.
+                self.desktop.at(2.5, lambda: self.desktop.windows.update({100: alert(138)}))
+                self.assertNotIn("popup", [event["kind"] for event in self.run_events(duration=3)])
+        self.assertEqual(self.desktop.reads, [])
+
+    def test_reply_box_is_accepted_only_in_the_alert_layout(self):
+        self.desktop.child_map[100] = [reply_box()]
+        for window in (alert(130), alert(82, exstyle=0x08080088)):  # both seen on a real desktop
+            self.assertTrue(win._candidate(self.desktop, window))
+        for window in (alert(0), alert(138, cls="EVA_Window"), alert(138, exstyle=0x00080080),
+                       alert(138, exstyle=0x08000008), alert(138, style=0x960F0000), alert(700)):
+            with self.subTest(window=window):
+                self.assertFalse(win._candidate(self.desktop, window))
+        for children in ([reply_box(cls="Edit")], [reply_box(), static(102)], [reply_box(), reply_box(hwnd=102)],
+                         [reply_box(), static(102, cls="EVA_VH_ListControl_Dblclk")], [reply_box(parent=7)],
+                         [reply_box(pid=99)]):
+            with self.subTest(children=children):
+                self.desktop.child_map[100] = children
+                self.assertFalse(win._candidate(self.desktop, alert(138)))
+        self.desktop.child_map[100], self.desktop.active = [reply_box()], 100
+        self.assertFalse(win._candidate(self.desktop, alert(138)))  # the user is typing a quick reply
         self.assertEqual(self.desktop.reads, [])
 
     def test_same_process_child_event_and_foreign_pid_event_are_rejected(self):

@@ -31,9 +31,11 @@ WS_CAPTION, WS_THICKFRAME, WS_SYSMENU = 0x00C00000, 0x00040000, 0x00080000
 WS_MINIMIZEBOX, WS_MAXIMIZEBOX, WS_DISABLED = 0x00020000, 0x00010000, 0x08000000
 WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW = 0x08000000, 0x00000080
 WS_EX_APPWINDOW, WS_EX_DLGMODALFRAME = 0x00040000, 0x00000001
+WS_EX_TOPMOST = 0x00000008
 WM_GETTEXT, WM_GETTEXTLENGTH = 0x000D, 0x000E
 SMTO_FLAGS = 0x0001 | 0x0002 | 0x0020  # BLOCK | ABORTIFHUNG | ERRORONEXIT
 _POLL, _SCAN, _HEARTBEAT = 0.05, 0.5, 10.0
+_SETTLE = 2.0  # KakaoTalk shows its alert 0 px high and then unrolls it
 _MAX_CHILDREN, _MAX_EVENTS, _MAX_TEXT = 64, 256, 2048
 _TEXT_BUDGET, _TEXT_TIMEOUT_MS = 0.25, 40
 _UNSUPPORTED = "Windows Python with WinEvent support is required"
@@ -76,7 +78,36 @@ def _input_class(cls):
                        "internet explorer_server"})
 
 
+def _reply_box(window, children):
+    """KakaoTalk 26.10 for Windows draws its alert itself and puts one native control in it, the quick reply box.
+    A chat window has the same class and input, but also a message list, a caption and no tool window style."""
+    return (window.cls == "EVA_Window_Dblclk"
+            and window.exstyle & (WS_EX_TOOLWINDOW | WS_EX_TOPMOST) == WS_EX_TOOLWINDOW | WS_EX_TOPMOST
+            and len(children) == 1 and children[0].cls == "RICHEDIT50W" and children[0].parent == window.hwnd)
+
+
+def _size(window):
+    left, top, right, bottom = window.rect
+    return right - left, bottom - top
+
+
+def _sized(window):
+    width, height = _size(window)
+    return 160 <= width <= 800 and 48 <= height <= 600 and width * height <= 320_000
+
+
+def _unrolling(window):
+    """Too small for now, so worth another look while it is animated in."""
+    width, height = _size(window)
+    return width <= 800 and height <= 600 and (width < 160 or height < 48)
+
+
 def _candidate(api, window):
+    return _shaped(api, window) and _sized(window)
+
+
+def _shaped(api, window):
+    """Everything about a popup candidate but its size."""
     if window is None or not window.visible or window.root != window.hwnd:
         return False
     style, exstyle = window.style, window.exstyle
@@ -89,10 +120,6 @@ def _candidate(api, window):
             or window.cls.casefold() in {"static", "tooltips_class32", "#32768"}
             or api.foreground() == window.hwnd):
         return False
-    left, top, right, bottom = window.rect
-    width, height = right - left, bottom - top
-    if not (160 <= width <= 800 and 48 <= height <= 600 and width * height <= 320_000):
-        return False
     if window.owner:
         owner = api.window(window.owner)
         if owner is None or owner.pid != window.pid:
@@ -102,8 +129,8 @@ def _candidate(api, window):
         return False
     # Input-bearing windows include normal main/login/chat/dialog layouts. Inspect
     # classes only, including hidden controls; never ask an Edit for its text.
-    return all(child.pid == window.pid and not _input_class(child.cls)
-               for child in children)
+    return (all(child.pid == window.pid for child in children)
+            and (_reply_box(window, children) or not any(_input_class(child.cls) for child in children)))
 
 
 def _static_text(window, parent):
@@ -381,6 +408,7 @@ def events(*, duration=None, preview=False):
     api = _Native()
     deadline = math.inf if duration is None else time.monotonic() + duration
     hooks, seen, pending = {}, set(), deque(maxlen=_MAX_EVENTS)
+    unrolling = {}  # key: (process identity, last size, since when, when to give up)
 
     def sync():
         found = api.processes()
@@ -389,6 +417,8 @@ def events(*, duration=None, preview=False):
             if found.get(pid) != hooks[pid][0]:
                 api.detach(hooks.pop(pid)[1])
                 seen.difference_update(item for item in tuple(seen) if item[0] == pid)
+                for key in [key for key in unrolling if key[0] == pid]:
+                    del unrolling[key]
         for pid, identity in found.items():
             if pid not in hooks:
                 def receive(event, hwnd, pid=pid, identity=identity):
@@ -396,6 +426,30 @@ def events(*, duration=None, preview=False):
                         pending.append((pid, identity, event, hwnd))
                 hooks[pid] = identity, api.attach(pid, receive)
         return found != previous
+
+    def signal(key, identity, window):
+        seen.add(key)
+        width, height = _size(window)
+        found = {"kind": "popup", "key": secrets.token_hex(16), "width": width, "height": height}
+        if preview:
+            content = _preview(api, window, identity, min(deadline, time.monotonic() + _TEXT_BUDGET))
+            if content is not None:
+                found.update(content)
+        return found
+
+    def unrolled():
+        """Popups that were shown too small and have now kept a valid size for a moment."""
+        for key, (identity, size, since, until) in tuple(unrolling.items()):
+            pid, hwnd = key
+            window, now = api.window(hwnd), time.monotonic()
+            if (now >= until or window is None or window.pid != pid
+                    or api.identity(pid) != identity or not _shaped(api, window)):
+                del unrolling[key]
+            elif _size(window) != size:
+                unrolling[key] = identity, _size(window), now, until
+            elif _sized(window) and now - since >= _POLL:
+                del unrolling[key]
+                yield key, identity, window
 
     try:
         sync()
@@ -421,22 +475,26 @@ def events(*, duration=None, preview=False):
                 key = pid, hwnd
                 if event == EVENT_OBJECT_HIDE:
                     seen.discard(key)
+                    unrolling.pop(key, None)
                     continue
                 window = api.window(hwnd)
-                if (key in seen or window is None or window.pid != pid
-                        or api.identity(pid) != identity or not _candidate(api, window)):
+                if (key in seen or key in unrolling or window is None or window.pid != pid
+                        or api.identity(pid) != identity or not _shaped(api, window)):
                     continue
-                seen.add(key)
-                left, top, right, bottom = window.rect
-                signal = {"kind": "popup", "key": secrets.token_hex(16),
-                          "width": right - left, "height": bottom - top}
-                if preview:
-                    content = _preview(api, window, identity,
-                                       min(deadline, time.monotonic() + _TEXT_BUDGET))
-                    if content is not None:
-                        signal.update(content)
+                if _unrolling(window):
+                    if len(unrolling) < _MAX_EVENTS:
+                        shown = time.monotonic()
+                        unrolling[key] = identity, _size(window), shown, shown + _SETTLE
+                    continue
+                if not _sized(window):
+                    continue
+                found = signal(key, identity, window)
                 if time.monotonic() < deadline:
-                    yield signal
+                    yield found
+            for item in unrolled():
+                found = signal(*item)
+                if time.monotonic() < deadline:
+                    yield found
             remaining = min(_POLL, next_scan - time.monotonic(), deadline - time.monotonic())
             if remaining > 0 and not api.pump(remaining):
                 break

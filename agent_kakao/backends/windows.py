@@ -53,6 +53,18 @@ def signer(exe):
     return status, subject
 
 
+def is_console(stream):
+    """True when a stream really reads a console. isatty() is also true for NUL, the usual stdin of a program started
+    by an agent or a script, where getpass would wait forever for a key nobody can press."""
+    import msvcrt
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GetConsoleMode.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
+    try:
+        return bool(k.GetConsoleMode(msvcrt.get_osfhandle(stream.fileno()), ctypes.byref(w.DWORD())))
+    except (OSError, ValueError):  # no descriptor, or a closed one
+        return False
+
+
 class Win32:
     WM_SETTEXT, WM_GETTEXT, WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP = 0x000C, 0x000D, 0x000E, 0x0100, 0x0101
     VK_RETURN, VK_CONTROL, CF_UNICODETEXT = 0x0D, 0x11, 13

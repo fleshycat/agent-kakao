@@ -10,6 +10,7 @@ from ..errors import KakaoError
 
 TARGET = "agent-kakao/KakaoTalk"
 GENERIC, LOCAL_MACHINE, NOT_FOUND = 1, 2, 1168
+LOGIN_CLASSES = ("EVA_Window", windows.CHAT_CLASS)  # the first one in 26.10
 GWL_STYLE, ES_PASSWORD, ES_MULTILINE, ES_READONLY = -16, 0x20, 0x04, 0x800
 
 
@@ -90,15 +91,18 @@ def find_form():
     forms = []
     for h in handles:
         if (not win.u.IsWindowVisible(h) or win.u.IsIconic(h) or not win.u.IsWindowEnabled(h)
-                or win._text(win.u.GetClassNameW, h) != windows.CHAT_CLASS
+                or win._text(win.u.GetClassNameW, h) not in LOGIN_CLASSES
                 or win._text(win.u.GetWindowTextW, h) not in windows.MAIN_TITLES + ("로그인", "Log In", "Login")):
             continue
         pid = win.window_pid(h)
-        children = {c: win._text(win.u.GetClassNameW, c) for c in win._children(h) if win.u.IsWindowVisible(c)}
-        if not pid or windows.LIST_CLASS in children.values() or windows.EDIT_CLASS in children.values():
+        children = {c: win._text(win.u.GetClassNameW, c) for c in win._children(h)}
+        visible = {c: cls for c, cls in children.items() if win.u.IsWindowVisible(c)}
+        if not pid or windows.LIST_CLASS in visible.values() or windows.EDIT_CLASS in visible.values():
             continue  # chat list or room, including a room named KakaoTalk
-        edits = [c for c, cls in children.items() if cls == "Edit"]
-        if len(edits) != 2 or not all(win.u.IsWindowEnabled(c) and win.window_pid(c) == pid for c in edits):
+        # An empty box is hidden until it gets the focus: KakaoTalk draws its hint instead. So one may be hidden here,
+        # but only right under the login window, never deep in another one.
+        edits = [c for c, cls in children.items() if cls == "Edit" and win.u.GetParent(c) == h]
+        if len(edits) != 2 or not any(c in visible for c in edits) or not all(win.u.IsWindowEnabled(c) and win.window_pid(c) == pid for c in edits):
             continue
         styles = {c: win.u.GetWindowLongW(c, GWL_STYLE) for c in edits}
         if any(not s or s & (ES_MULTILINE | ES_READONLY) for s in styles.values()):
@@ -127,15 +131,25 @@ def write(field, value):
 
 
 def login_button(form):
+    """The login button, or the password box when KakaoTalk draws the button itself, as 26.10 does: then there is no
+    control to click and press() sends Enter to the box."""
     win = _win()
-    pid, window, _, _ = form
+    pid, window, _, password = form
+    native = [h for h in win._children(window)
+              if win.u.IsWindowVisible(h) and win._text(win.u.GetClassNameW, h) == "Button"]
+    if not native:
+        return password
     labels = ("로그인", "Log In", "Log in", "Login")
-    buttons = [h for h in win._children(window)
-               if win.u.IsWindowVisible(h) and win._text(win.u.GetClassNameW, h) == "Button"
-               and win.window_pid(h) == pid and win._control_text(h) in labels]
+    buttons = [h for h in native if win.window_pid(h) == pid and win._control_text(h) in labels]
     if len(buttons) == 1 and win.u.IsWindowEnabled(buttons[0]):
         return buttons[0]
 
 
 def press(button):
-    _win()._send(button, 0x00F5, 0, 0)  # BM_CLICK, only to the verified button
+    win = _win()
+    if win._text(win.u.GetClassNameW, button) != "Edit":
+        win._send(button, 0x00F5, 0, 0)  # BM_CLICK, only to the verified button
+        return
+    for message, flags in ((win.WM_KEYDOWN, 1), (win.WM_KEYUP, 1 | 0xC0000000)):
+        if not win.u.PostMessageW(button, message, win.VK_RETURN, flags):
+            raise KakaoError("login_failed")

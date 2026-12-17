@@ -161,16 +161,16 @@ On macOS, `~/Library/Python/3.x/bin` may not be on `PATH` after `pip install --u
 Save one account for this computer from a private terminal. Keep both the account and password out of AI chats and command arguments.
 
 ```bash
-agent-kakao login save          # enter or replace both values at hidden prompts
+agent-kakao login save          # enter or replace both values (the password stays hidden)
 agent-kakao login wait --submit # wait for the login form, fill it, press Login once and exit
 ```
 
 For an open login form, run `agent-kakao login fill --submit` to try immediately. **Omit `--submit` to fill only** with either command. `wait` checks every five seconds while running. Stop it with Ctrl+C. `agent-kakao login forget` deletes the saved entry and leaves the current session and any filled fields alone.
 
 - Both values go into the secret data of one `agent-kakao/KakaoTalk` entry in Windows Credential Manager or macOS Keychain. Other programs with access to that user's credential store may be able to read it. Avoid shared computers.
-- The CLI keeps both values out of AI requests, MCP, configuration, logs, command output and the clipboard. The account is visible in the filled KakaoTalk window. Other commands never trigger autofill.
+- The CLI keeps both values out of AI requests, MCP, configuration, logs, command output and the clipboard. The account is visible in the terminal while you save it and in the filled KakaoTalk window. Other commands never trigger autofill.
 - Keep the desktop unlocked and open KakaoTalk's account login form. Autofill requires a verified app signature and an identifiable account field and secure password field. Finish manually if your version does not expose those fields or a login button. On macOS the terminal needs Accessibility permission.
-- **Signing in can sign out another PC.** `submitted: true` means the command pressed Login once. It leaves `signed_in: null`. Check the outcome in KakaoTalk and complete any additional verification there. The command never retries a failed or uncertain press.
+- **Signing in can sign out another PC.** `submitted: true` means the command pressed Login once. Where KakaoTalk draws that button itself, as 26.10 for Windows does, it sends Enter to the password box once instead. It leaves `signed_in: null`. Check the outcome in KakaoTalk and complete any additional verification there. The command never retries a failed or uncertain press.
 
 ## Set up
 

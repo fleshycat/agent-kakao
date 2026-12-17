@@ -497,7 +497,7 @@ agent-kakao init
 agent-kakao login <action> [--submit]
 ```
 
-- `action`: save from hidden terminal prompts, fill now, wait for a login form and fill once, or forget
+- `action`: save from terminal prompts (the password stays hidden), fill now, wait for a login form and fill once, or forget
 - `--submit`: with fill or wait, press Login once. Another PC may be signed out
 
 ### add

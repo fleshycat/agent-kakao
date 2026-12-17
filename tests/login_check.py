@@ -57,19 +57,29 @@ def test_save_requires_hidden_prompts_and_never_echoes_bad_arguments():
         assert not api.mock_calls
         # NUL is a tty to isatty() on Windows, but nobody can type into it.
         with (patch.object(sys, "platform", "win32"), patch.object(sys.stdin, "isatty", return_value=True),
-              patch.object(windows, "is_console", return_value=False), patch.object(getpass, "getpass") as prompts):
-            assert code(login._prompt) == "terminal_required" and not prompts.called
+              patch.object(windows, "is_console", return_value=False), patch("builtins.input") as shown,
+              patch.object(getpass, "getpass") as hidden):
+            assert code(login._prompt) == "terminal_required" and not shown.called and not hidden.called
         with patch.object(login, "_interactive", return_value=True):
             def insecure(prompt):
                 warnings.warn(USER + PASSWORD, getpass.GetPassWarning)
                 raise AssertionError("echo fallback reached")
-            with patch.object(getpass, "getpass", insecure):
-                assert code(login._prompt) == "terminal_required"
-            with patch.object(getpass, "getpass", side_effect=[USER, PASSWORD]) as prompts:
-                assert login._prompt() == BLOB and prompts.call_count == 2
-            for pair in [(USER, ""), ("", PASSWORD), (USER, "x\x00y"), ("x\ny", PASSWORD)]:
-                with patch.object(getpass, "getpass", side_effect=pair):
-                    assert code(login._prompt) == "invalid_credentials"
+            def prompt(account, hidden, call=login._prompt):
+                with (patch("builtins.input", return_value=account), patch.object(getpass, "getpass", hidden),
+                      contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err):
+                    result = call()
+                assert not out.getvalue() and err.getvalue() == "Kakao account: "  # stdout is for the result only
+                return result
+
+            def refused(account, hidden):
+                return prompt(account, hidden, lambda: code(login._prompt))
+
+            assert refused(USER, insecure) == "terminal_required"
+            for account, password in [(USER, ""), ("", PASSWORD), (USER, "x\x00y"), ("x\ny", PASSWORD)]:
+                assert refused(account, Mock(return_value=password)) == "invalid_credentials"
+            hidden = Mock(return_value=PASSWORD)
+            assert prompt(f" {USER} ", hidden) == BLOB
+            hidden.assert_called_once()  # the password, never the account
         with patch.object(login, "_prompt", return_value=BLOB):
             assert command(c, api, "save") == {"saved": True}
             api.save.assert_called_once_with(BLOB)
@@ -258,6 +268,37 @@ def test_windows_login_fields_signature_and_button():
         assert not winlogin.find_form()
         world.locked = True
         assert code(winlogin.find_form) == "screen_locked"
+
+
+def test_windows_login_window_of_26_10():
+    """As observed: EVA_Window, an empty password box that is hidden, and a login button KakaoTalk draws itself."""
+    win, world, _ = make()
+    world.main.visible = False
+    top = Wnd(world, "EVA_Window", title="카카오톡")
+    user, password = Wnd(world, "Edit", parent=top), Wnd(world, "Edit", parent=top, visible=False)
+    styles = {user.h: 0x50000080, password.h: 0x400000A0}
+    win.u.GetWindowLongW = lambda h, i: styles.get(h, 0)
+    win.u.IsWindowEnabled = lambda h: True
+    posted = []
+    win.u.PostMessageW = lambda *args: posted.append(args) or True
+    with patch.object(winlogin, "_win", return_value=win), patch.object(winlogin, "read", return_value=BLOB), \
+            patch.object(winlogin, "verified", return_value=True):
+        form = (4242, top.h, user.h, password.h)
+        assert winlogin.find_form() == form and winlogin.login_button(form) == password.h
+        assert login._fill(winlogin, form, False)["filled"] and not posted
+        assert login._fill(winlogin, form, True)["submitted"]
+        assert (user.text, password.text) == (USER, PASSWORD)
+        assert posted == [(password.h, 0x0100, 0x0D, 1), (password.h, 0x0101, 0x0D, 0xC0000001)], "Enter, once"
+        win.u.PostMessageW = lambda *args: False
+        assert code(lambda: login._fill(winlogin, form, True)) == "login_submit_unknown"
+        Wnd(world, "Button", parent=top, text="다른 버튼")
+        assert not winlogin.login_button(form), "an unknown layout is left to the user"
+        user.visible = False
+        assert not winlogin.find_form(), "both boxes hidden: another page, such as the QR code"
+        user.visible = True
+        assert winlogin.find_form() == form
+        user.parent = password.parent = Wnd(world, "EVA_ChildWindow", parent=top)
+        assert not winlogin.find_form(), "boxes deep inside another window"
 
 
 class Element:

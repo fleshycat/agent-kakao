@@ -873,7 +873,7 @@ def parser():
                    "uses AGENT_KAKAO_WEBHOOK_SECRET; queue and retries are bounded")
     p = sub.add_parser("login", allow_abbrev=False, help="manage local KakaoTalk autofill")
     p.add_argument("action", choices=login.ACTIONS,
-                   help="save from hidden terminal prompts, fill now, wait for a login form and fill once, or forget")
+                   help="save from terminal prompts (the password stays hidden), fill now, wait for a login form and fill once, or forget")
     p.add_argument("--submit", action="store_true", help="with fill or wait, press Login once. Another PC may be signed out")
     p = sub.add_parser("autoreply", help="answer matching messages with a hook's reply (approval on by default)")
     p.add_argument("--rooms", required=True, help="comma-separated aliases to answer in")

@@ -8,7 +8,7 @@ from .errors import KakaoError
 ACTIONS = ("save", "fill", "wait", "forget")
 ERRORS = {
     "unsupported_platform": "login autofill requires Windows or macOS",
-    "terminal_required": "run login save in a private terminal with hidden input",
+    "terminal_required": "run login save in a private terminal that can hide the password",
     "login_cancelled": "login command cancelled",
     "invalid_credentials": "enter a nonempty account and password without control characters",
     "credentials_missing": "run agent-kakao login save in a private terminal first",
@@ -56,7 +56,9 @@ def _prompt():
         # getpass normally warns and falls back to echoing the input on a broken terminal.
         warnings.simplefilter("error", getpass.GetPassWarning)
         try:
-            account = getpass.getpass("Kakao account (hidden): ").strip()
+            # On stderr, so that stdout holds only the result.
+            print("Kakao account: ", end="", file=sys.stderr, flush=True)
+            account = input().strip()
             password = getpass.getpass("Kakao password (hidden): ")
         except (getpass.GetPassWarning, OSError):
             raise KakaoError("terminal_required") from None

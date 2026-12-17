@@ -18,6 +18,8 @@ KakaoTalk for AI agents: read, send and organize KakaoTalk chats through the **K
 
 한국어 문서: [README.md](README.md) · Every command and flag, generated from the code: [docs/COMMANDS.md](docs/COMMANDS.md)
 
+**Linux with Wine** has an experimental passive listener in this checkout. Run `python3 -m agent_kakao.cli listen --duration 60` from the repository on the same X11 desktop. It reports possible popup activity without opening chats. No message text, storage or network delivery by default. See [Wine setup and limits](docs/WINE.md).
+
 ```bash
 agent-kakao read family -n 20
 ```
@@ -35,7 +37,7 @@ agent-kakao read family -n 20
 }
 ```
 
-Every command prints one JSON envelope like this, or an error with `code`, `message` and `retry` (`safe`, `wait` or `no`). Retry only when `retry` is `safe`; wait first when it is `wait`. Exit codes: 0 ok, 1 error envelope, 2 bad arguments.
+Most commands print one JSON envelope like this, or an error with `code`, `message` and `retry` (`safe`, `wait` or `no`). Retry only when `retry` is `safe`; wait first when it is `wait`. Exit codes: 0 ok, 1 error envelope, 2 bad arguments. `listen` and `watch --ndjson` print one JSON object per event.
 
 ## Contents
 
@@ -153,6 +155,22 @@ agent-kakao doctor        # its accessibility check fails until the permission i
 ```
 
 On macOS, `~/Library/Python/3.x/bin` may not be on `PATH` after `pip install --user`; pipx avoids this.
+
+### Sign back in after using another computer (experimental)
+
+Save one account for this computer from a private terminal. Keep both the account and password out of AI chats and command arguments.
+
+```bash
+agent-kakao login save          # enter or replace both values at hidden prompts
+agent-kakao login wait --submit # wait for the login form, fill it, press Login once and exit
+```
+
+For an open login form, run `agent-kakao login fill --submit` to try immediately. **Omit `--submit` to fill only** with either command. `wait` checks every five seconds while running. Stop it with Ctrl+C. `agent-kakao login forget` deletes the saved entry and leaves the current session and any filled fields alone.
+
+- Both values go into the secret data of one `agent-kakao/KakaoTalk` entry in Windows Credential Manager or macOS Keychain. Other programs with access to that user's credential store may be able to read it. Avoid shared computers.
+- The CLI keeps both values out of AI requests, MCP, configuration, logs, command output and the clipboard. The account is visible in the filled KakaoTalk window. Other commands never trigger autofill.
+- Keep the desktop unlocked and open KakaoTalk's account login form. Autofill requires a verified app signature and an identifiable account field and secure password field. Finish manually if your version does not expose those fields or a login button. On macOS the terminal needs Accessibility permission.
+- **Signing in can sign out another PC.** `submitted: true` means the command pressed Login once. It leaves `signed_in: null`. Check the outcome in KakaoTalk and complete any additional verification there. The command never retries a failed or uncertain press.
 
 ## Set up
 

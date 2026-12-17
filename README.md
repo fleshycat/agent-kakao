@@ -15,6 +15,7 @@ AI 에이전트가 윈도우 PC나 맥(macOS)의 카카오톡으로 허용한 �
 > **비공식 도구입니다.** 카카오가 만들거나 보증한 도구가 아닙니다. 카카오톡 자동화는 약관 위반으로 보여 계정이 제한될 수 있습니다. 본인 계정에서, 사람 속도로, 본인 책임하에 씁니다. 먼저 [책임 있는 사용](#책임-있는-사용)을 읽어 주세요.
 
 - English: [README.en.md](README.en.md)
+- **리눅스에서 Wine 카카오톡을 쓰는 경우** [채팅방을 열지 않고 팝업 감지하기](docs/WINE.md)를 참고하세요. 이 소스의 실험 기능입니다.
 - 모든 명령과 옵션, MCP 도구 이름: [docs/COMMANDS.md](docs/COMMANDS.md) (코드에서 생성합니다)
 
 ## 예시
@@ -36,7 +37,7 @@ agent-kakao read family -n 20
 }
 ```
 
-모든 명령은 이런 JSON 한 덩어리를 출력합니다. 성공하면 `"ok": true`와 `data`가 나옵니다. 실패하면 `error`에 `code`, `message`, `retry`(`safe`, `wait`, `no`)가 나옵니다. 각 값의 뜻은 [문제 해결](#문제-해결)에 있습니다.
+대부분의 명령은 이런 JSON 한 덩어리를 출력합니다. 성공하면 `"ok": true`와 `data`가 나옵니다. 실패하면 `error`에 `code`, `message`, `retry`(`safe`, `wait`, `no`)가 나옵니다. 각 값의 뜻은 [문제 해결](#문제-해결)에 있습니다. `listen`과 `watch --ndjson`은 이벤트마다 JSON 한 줄을 출력합니다.
 
 종료 코드는 0 성공, 1 오류, 2 잘못된 인자입니다. PowerShell에서 `@`로 시작하는 값은 따옴표로 감쌉니다.
 
@@ -49,7 +50,7 @@ agent-kakao read family -n 20
 | 방 목록과 대화상대(macOS) | `folders`(채팅방 폴더와 안 읽은 수), `rooms --folder 안읽음`(그 폴더의 방, 열지 않고), `members`(단체방 대화상대와 방장·부방장) |
 | 검색과 로그 | `search`(`--rank`로 BM25), `stats`, `export`(Markdown, JSONL), `style`(그 방에서 내 말투) |
 | 보내기 | `send`(`--dry-run`, `--op-id`), `send-file`, `ask`, `wait`, `reply`·`react`, `edit`, `unsend`, `schedule`, 잠금 중 대기열 |
-| 자동화 | `watch`(키워드, hook 명령, NDJSON·webhook 실시간 피드, `--since-last`), `autoreply`(규칙에 맞으면 hook이 답을 씀, 기본 승인) |
+| 자동화 | [`listen`](docs/WINE.md)(리눅스 X11·Win32 팝업 신호), `watch`(키워드, hook 명령, NDJSON·webhook 실시간 피드, `--since-last`), `autoreply`(규칙에 맞으면 hook이 답을 씀, 기본 승인) |
 | 사진과 파일 | `files`(카톡이 저장한 파일), `screenshot`, `photo`(둘 다 `--ocr`로 글자 인식), `ocr` |
 | 방 정리 | `room`(대화 목록에서 읽음·알림·고정·숨김), `leave`, `leave-channels`(실험 기능: 오래된 채널 방) |
 | 점검 | `status`, `doctor`, `selftest`, `reset`, `self-update` |
@@ -176,6 +177,22 @@ agent-kakao doctor        # 권한을 주기 전에는 accessibility 점검이 �
 ```powershell
 agent-kakao self-update
 ```
+
+### 다른 PC에서 로그인한 뒤 이 컴퓨터에서 다시 로그인하기 (실험 기능)
+
+카카오톡이 로그아웃됐을 때 쓸 **본인 계정 하나**를 이 컴퓨터에 저장할 수 있습니다. 개인 터미널에서 직접 실행하세요. AI 채팅이나 명령줄에 아이디·비밀번호를 적지 마세요.
+
+```bash
+agent-kakao login save          # 아이디와 비밀번호를 숨김 입력으로 저장하거나 교체
+agent-kakao login wait --submit # 로그인 화면이 나타나면 채우고 로그인 버튼을 한 번 누른 뒤 종료
+```
+
+이미 로그인 화면이 열려 있다면 `agent-kakao login fill --submit`으로 바로 시도합니다. `fill`과 `wait` 모두 **`--submit`을 빼면 입력만** 합니다. `wait`는 실행 중에만 5초마다 화면을 확인하며 Ctrl+C로 중단합니다. `agent-kakao login forget`은 저장한 정보만 지웁니다. 카카오톡에서 로그아웃하거나 이미 입력한 내용을 지우지는 않습니다.
+
+- 두 값은 Windows 자격 증명 관리자 또는 macOS 키체인의 `agent-kakao/KakaoTalk` 항목에 함께 저장합니다. 같은 OS 사용자로 동작하며 저장소 접근 권한이 있는 프로그램은 이 정보를 읽을 수 있습니다. 공용 컴퓨터에서는 저장하지 마세요.
+- 이 명령은 AI 서버나 MCP를 거치지 않습니다. 계정 정보를 설정 파일, 로그, 명령 결과, 클립보드에 넣지 않습니다. 아이디는 입력된 카카오톡 창에 보입니다. 다른 명령은 자동 로그인을 시작하지 않습니다.
+- 화면 잠금을 풀고 카카오톡의 계정 로그인 화면을 열어 두세요. 앱 서명과 일반 입력칸·보안 입력칸을 확인한 뒤에만 값을 넣습니다. 이 버전의 카카오톡에서 해당 칸이나 로그인 버튼을 확인할 수 없으면 직접 진행하세요. macOS에서는 터미널의 손쉬운 사용 권한이 필요합니다.
+- **로그인하면 다른 PC의 세션이 끊길 수 있습니다.** `submitted: true`는 로그인 버튼을 한 번 눌렀다는 뜻입니다. 실제 성공 여부는 `signed_in: null`로 남깁니다. 카카오톡에서 결과를 확인하고 추가 인증은 직접 마치세요. 실패하거나 응답이 불분명해도 다시 누르지 않습니다.
 
 ## 방 허용과 설정
 

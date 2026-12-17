@@ -2,7 +2,7 @@
 
 Generated from the CLI by `python -m agent_kakao.reference`. Do not edit by hand.
 
-Every command prints one JSON envelope. **MCP** shows the tool name when the command is also an MCP tool; CLI-only commands change the allowlist, run commands, or need a person watching.
+Commands print one JSON envelope, except `listen`: sanitized NDJSON events go to stdout and status, errors and a final summary go to stderr. **MCP** shows the tool name when the command is also an MCP tool; CLI-only commands change the allowlist, run commands, or need a person watching.
 
 ## Read and understand
 
@@ -372,8 +372,21 @@ agent-kakao run [--interval INTERVAL] [--once]
 
 | Command | MCP | What it does |
 |---|---|---|
+| `listen` | CLI only | passively observe popup signals; NDJSON events on stdout, diagnostics on stderr (CLI only) |
 | `watch` | `kakao_watch` | watch rooms for new messages or keywords; prints one JSON line per event and can run a hook |
 | `autoreply` | CLI only | answer matching messages with a hook's reply (approval on by default) |
+
+### listen
+
+```text
+agent-kakao listen [--source SOURCE] [--duration DURATION] [--webhook WEBHOOK] [--preview] [--rooms ROOMS]
+```
+
+- `--source`: native event source; auto uses X11 on Linux or Win32 on Windows
+- `--duration`: positive seconds to listen; omit to run until Ctrl-C or TERM
+- `--webhook`: explicitly POST sanitized events to HTTPS, or HTTP on loopback; optional signing uses AGENT_KAKAO_WEBHOOK_SECRET; queue and retries are bounded
+- `--preview`: Win32 only: emit preview text solely for an exact --rooms title match that is unique in the configured allowlist; unmatched popups are dropped
+- `--rooms`: with --preview, comma-separated distinct existing allowlisted aliases; read_any is ignored
 
 ### watch
 
@@ -462,6 +475,7 @@ agent-kakao leave-channels [--only ONLY] [--keep KEEP] [--max MAX] [--older-than
 | Command | MCP | What it does |
 |---|---|---|
 | `init` | CLI only | interactive first-run setup |
+| `login` | CLI only | manage local KakaoTalk autofill |
 | `add` | CLI only | allow a room (exact window title); only the user should do this |
 | `remove` | CLI only | remove a room from the allowlist |
 | `allow-any` | CLI only | let any room be used by its exact title (read only unless --send) |
@@ -478,6 +492,15 @@ agent-kakao leave-channels [--only ONLY] [--keep KEEP] [--max MAX] [--older-than
 ```text
 agent-kakao init
 ```
+
+### login
+
+```text
+agent-kakao login <action> [--submit]
+```
+
+- `action`: save from hidden terminal prompts, fill now, wait for a login form and fill once, or forget
+- `--submit`: with fill or wait, press Login once. Another PC may be signed out
 
 ### add
 

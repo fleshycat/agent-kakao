@@ -6,6 +6,21 @@ on:
   pull_request:
 
 jobs:
+  linux-listen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+      - name: Passive notification checks without a KakaoTalk account
+        env:
+          PYTHONPATH: .
+        run: |
+          python tests/xsignals_check.py
+          python tests/winsignals_check.py
+          python tests/listen_check.py
+
   # The standalone Windows agent-kakao.exe, built and smoke-tested exactly as release.yml builds it.
   windows-exe:
     permissions:
@@ -44,6 +59,7 @@ jobs:
       - run: python -m coverage run -p --source=agent_kakao tests/gates_check.py
       - run: python -m coverage run -p --source=agent_kakao tests/bridge_check.py
       - run: python -m coverage run -p --source=agent_kakao tests/cli_main_check.py
+      - run: python -m coverage run -p --source=agent_kakao tests/login_check.py
       - run: python -m coverage run -p --source=agent_kakao tests/mcp_check.py
       - run: python -m coverage run -p --source=agent_kakao tests/parse_check.py
       - run: python -m coverage run -p --source=agent_kakao tests/safe_mode_check.py

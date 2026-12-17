@@ -396,16 +396,14 @@ class _Watch:
             yield from self.scan(window, new=True)
 
 
-def events(*, duration=None, preview=False):
+def events(*, duration=None):
     """Yield status and new popup candidates until duration (monotonic seconds).
 
     None listens indefinitely; zero yields the initial status only. Closing the
     generator tears down the private display connection and restores Xlib's
-    error handler. Preview fails closed before opening any display. Process
+    error handler. Process
     presence is sampled once a second, including when the application is absent.
     """
-    if preview:
-        raise KakaoError("unsupported_preview", "X11 popup observation cannot provide preview content")
     if duration is not None:
         try:
             valid = (not isinstance(duration, bool) and isinstance(duration, (int, float))

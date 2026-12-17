@@ -96,14 +96,6 @@ def receiver(status=200):
             thread.join(2)
 
 
-@contextmanager
-def configuration(rooms, **extra):
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "config.json"
-        path.write_text(json.dumps({"rooms": rooms, **extra}), encoding="utf-8")
-        yield path
-
-
 class ListenChecks(unittest.TestCase):
     def test_signal_schema_privacy_status_heartbeat_and_no_disk_or_default_delivery(self):
         events = [{"kind": "status", "running": False, "title": SECRET},
@@ -112,9 +104,9 @@ class ListenChecks(unittest.TestCase):
         with source(events) as (calls, closed), patch.object(Path, "read_text", side_effect=AssertionError("read disk")), \
                 patch.object(stream, "Webhook", side_effect=AssertionError("default delivery")), \
                 patch.dict(os.environ, {"AGENT_KAKAO_WEBHOOK_SECRET": SECRET}):
-            rc, out, err = run(config=Path(SECRET))
+            rc, out, err = run()
         self.assertEqual(rc, 0)
-        self.assertEqual(calls, [{"duration": None, "preview": False}])
+        self.assertEqual(calls, [{"duration": None}])
         self.assertEqual(closed, [True])
         self.assertEqual(set(out[0]), {"type", "source", "timestamp", "untrusted"})
         self.assertEqual((out[0]["type"], out[0]["source"], out[0]["untrusted"]), ("popup", "x11", True))
@@ -127,7 +119,7 @@ class ListenChecks(unittest.TestCase):
         with source([{"kind": "status", "running": False}, popup()]) as (calls, _):
             rc, out, err = run(source="x11", duration=0.25)
         self.assertEqual(rc, 0)
-        self.assertEqual(calls, [{"duration": 0.25, "preview": False}])
+        self.assertEqual(calls, [{"duration": 0.25}])
         self.assertEqual(err[-1]["stopped"], "duration")
         self.assertEqual(len(out), 1)
 
@@ -146,9 +138,7 @@ class ListenChecks(unittest.TestCase):
 
     def test_invalid_arguments_do_not_open_a_source_or_deliver(self):
         cases = [{"duration": n} for n in (0, -1, float("inf"), float("nan"), True, "3")]
-        cases += [{"rooms": "a"}, {"source": SECRET}, {"preview": True},
-                  {"preview": True, "rooms": "a,a"}, {"preview": True, "rooms": "a,,b"},
-                  {"preview": True, "rooms": ""}]
+        cases += [{"source": SECRET}]
         for kwargs in cases:
             with self.subTest(kwargs=kwargs), source([], "win32") as (calls, _), \
                     patch.object(stream, "Webhook", side_effect=AssertionError("unexpected delivery")):
@@ -156,62 +146,6 @@ class ListenChecks(unittest.TestCase):
                 self.assertIn(rc, (1, 2))
                 self.assertEqual((out, calls), ([], []))
                 self.assertNotIn(SECRET, json.dumps(err))
-
-    def test_preview_refused_on_x11(self):
-        with source([]) as (calls, _):
-            rc, out, err = run(preview=True, rooms="a")
-        self.assertEqual((rc, out, calls), (1, [], []))
-        self.assertEqual(err[0]["code"], "preview_unavailable")
-
-    def test_preview_requires_explicit_existing_aliases_ignores_read_any(self):
-        for room_map in ({}, {"a": {"title": ""}}, {"a": SECRET}, {"a": {"title": 123}}):
-            with configuration(room_map, read_any=True) as config, source([], "win32") as (calls, _):
-                rc, out, err = run(preview=True, rooms="a", config=config)
-            self.assertEqual((rc, out, calls), (1, [], []))
-            self.assertEqual(err[0]["code"], "room_not_allowed")
-        with configuration({"a": {"title": SECRET}}, read_any=True) as config, source([], "win32"):
-            rc, out, err = run(preview=True, rooms=SECRET, config=config)
-        self.assertEqual((rc, out), (1, []))
-        self.assertNotIn(SECRET, json.dumps(err))
-
-    def test_preview_exact_match_only_and_no_unmatched_fallback(self):
-        events = [popup("a", title=SECRET, text="합성 미리보기\n둘째 줄", metadata=SECRET),
-                  popup("b", title=SECRET + " ", text="drop"), popup("c", title="other", text="drop"),
-                  popup("d", text="drop"), popup("e", title=SECRET), popup("f", title=SECRET, text=""),
-                  popup("g", title=SECRET, text=123), popup("h", title=SECRET, text="   ")]
-        with configuration({"a": {"title": SECRET}, "b": {"title": "other"}}, read_any=True) as config, \
-                source(events, "win32"):
-            rc, out, err = run(preview=True, rooms="a", config=config)
-        self.assertEqual(rc, 0)
-        self.assertEqual(len(out), 1)
-        self.assertEqual(set(out[0]), {"type", "source", "timestamp", "untrusted", "room", "text"})
-        self.assertEqual((out[0]["type"], out[0]["room"], out[0]["text"]), ("preview", "a", "합성 미리보기\n둘째 줄"))
-        self.assertEqual(err[-1]["dropped"], 7)
-        self.assertNotIn(SECRET, json.dumps([out, err]))
-
-    def test_duplicate_configured_titles_drop_even_one_selected_alias(self):
-        room_map = {"a": {"title": SECRET}, "b": {"title": SECRET}}
-        for aliases in ("a", "a,b"):
-            with configuration(room_map) as config, source([popup(title=SECRET, text=SECRET)], "win32"):
-                rc, out, err = run(preview=True, rooms=aliases, config=config)
-            self.assertEqual((rc, out, err[-1]["dropped"]), (0, [], 1))
-            self.assertNotIn(SECRET, json.dumps(err))
-
-    def test_preview_rechecks_changed_removed_or_corrupt_configuration(self):
-        for change in ("changed", "removed", "corrupt", "duplicate"):
-            with self.subTest(change=change), configuration({"a": {"title": SECRET}}) as config:
-                def events():
-                    yield popup("1", title=SECRET, text="first")
-                    data = {"rooms": {"a": {"title": "changed"}}} if change == "changed" else {"rooms": {}}
-                    if change == "duplicate":
-                        data = {"rooms": {"a": {"title": SECRET}, "b": {"title": SECRET}}}
-                    config.write_text("broken " + SECRET if change == "corrupt" else json.dumps(data), encoding="utf-8")
-                    yield popup("2", title=SECRET, text="must drop")
-                with source(events, "win32"):
-                    rc, out, err = run(preview=True, rooms="a", config=config)
-            self.assertEqual([e["text"] for e in out], ["first"])
-            self.assertEqual(rc, 1 if change in ("removed", "corrupt") else 0)
-            self.assertNotIn(SECRET, json.dumps(err))
 
     def test_dedup_expires_and_evicts_with_fixed_storage(self):
         cache = listen.Dedup()
@@ -317,19 +251,6 @@ class ListenChecks(unittest.TestCase):
         self.assertNotIn(SECRET, json.dumps(err))
         self.assertEqual(err[-1]["webhook"], {"delivered": 1, "failed": 0, "dropped": 0, "pending": 0})
 
-    def test_loopback_webhook_gets_only_explicit_exact_preview_matches(self):
-        events = [popup("1", title=SECRET, text="합성 알림"), popup("2", title="unmatched", text=SECRET),
-                  popup("3", title=SECRET), popup("4", text=SECRET)]
-        with receiver() as (server, url), configuration({"a": {"title": SECRET}}, read_any=True) as config, \
-                source(events, "win32"):
-            rc, out, err = run(preview=True, rooms="a", config=config, webhook=url)
-            got = server.received[:]
-        self.assertEqual((rc, len(out), len(got)), (0, 1, 1))
-        self.assertEqual(json.loads(got[0][1]), out[0])
-        self.assertEqual(out[0]["text"], "합성 알림")
-        self.assertEqual(err[-1]["dropped"], 3)
-        self.assertNotIn(SECRET, json.dumps([out, err]))
-
     def test_failed_webhook_is_bounded_redacted_and_exits_nonzero(self):
         with receiver(503) as (server, url), source([popup()]):
             rc, _, err = run(webhook=url)
@@ -402,7 +323,7 @@ class ListenChecks(unittest.TestCase):
 
     def test_cli_parse_failures_are_redacted_stderr_json(self):
         cases = [["--source", SECRET], ["--duration", SECRET], ["--webhook"], ["--unknown", SECRET],
-                 ["--preview", "--rooms", "a", SECRET]]
+                 ["--preview"], ["--rooms", SECRET]]
         for argv in cases:
             with self.subTest(argv=argv), redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
                 with self.assertRaises(SystemExit) as exited:
@@ -410,19 +331,6 @@ class ListenChecks(unittest.TestCase):
             self.assertEqual((exited.exception.code, out.getvalue()), (2, ""))
             self.assertEqual(lines(err.getvalue())[0]["code"], "invalid_args")
             self.assertNotIn(SECRET, err.getvalue())
-
-    def test_cli_preview_writes_utf8_single_line_events(self):
-        out_bytes, err_bytes = io.BytesIO(), io.BytesIO()
-        out = io.TextIOWrapper(out_bytes, encoding="ascii")
-        err = io.TextIOWrapper(err_bytes, encoding="ascii")
-        with configuration({"a": {"title": SECRET}}) as config, source([popup(title=SECRET, text="합성\n미리보기")], "win32"), \
-                patch.object(cli, "CONFIG", config), redirect_stdout(out), redirect_stderr(err):
-            with self.assertRaises(SystemExit) as exited:
-                cli.main(["listen", "--preview", "--rooms", "a"])
-        self.assertEqual(exited.exception.code, 0)
-        self.assertIn("합성".encode("utf-8"), out_bytes.getvalue())
-        self.assertEqual(len(out_bytes.getvalue().splitlines()), 1)
-        self.assertEqual(lines(out_bytes.getvalue().decode("utf-8"))[0]["text"], "합성\n미리보기")
 
     def test_subprocess_cli_rejects_nonfinite_duration_without_stdout_or_disk(self):
         root = Path(__file__).resolve().parents[1]

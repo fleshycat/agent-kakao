@@ -90,8 +90,6 @@ def check(root, work):
     os.environ.pop("AGENT_KAKAO_HOME", None)
     os.environ.pop("AGENT_KAKAO_WEBHOOK_SECRET", None)
     win = [str(root / "tools/wine-agent-kakao")]
-    subprocess.run([*win, "add", "sample", "테스트", "--read-only"], check=True, timeout=60,
-                   stdout=subprocess.DEVNULL)
     app = subprocess.Popen(["wine", str(fake), "fixture.py"], cwd=work)
     readers = []
     try:
@@ -101,8 +99,7 @@ def check(root, work):
             assert app.poll() is None, "fixture stopped before creating a window"
             time.sleep(.1)
         assert (work / "ready").exists(), "fixture did not start"
-        for cmd in ([sys.executable, "-m", "agent_kakao.cli", "listen"], [*win, "listen"],
-                    [*win, "listen", "--preview", "--rooms", "sample"]):
+        for cmd in ([sys.executable, "-m", "agent_kakao.cli", "listen"], [*win, "listen"]):
             readers.append(subprocess.Popen([*cmd, "--duration", "7"], cwd=root, text=True,
                                             encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.PIPE))
         # Start only after every subscriber has actually attached. Wine may
@@ -122,19 +119,15 @@ def check(root, work):
                 raise AssertionError(f"listener did not attach: {reader.args}")
         (work / "start").touch()
         assert app.wait(timeout=10) == 0
-        for index, reader in enumerate(readers):
+        for reader in readers:
             out, err = reader.communicate(timeout=15)
             assert reader.returncode == 0, (out, err)
             rows = [json.loads(line) for line in out.splitlines()]
             assert "private" not in out + err and "Other room" not in out + err
             assert "테스트" not in out + err and all(row["untrusted"] for row in rows)
-            if index < 2:
-                assert [r["type"] for r in rows] == ["popup"] * 3, (out, err)
-                assert "하나" not in out + err and "둘" not in out + err
-            else:
-                assert [(r["type"], r["room"], r["text"]) for r in rows] == [
-                    ("preview", "sample", "하나"), ("preview", "sample", "둘 📅")], (out, err)
-        print("Wine popup checks passed: X11 3, Win32 3, allowlisted previews 2, main stayed minimized")
+            assert [r["type"] for r in rows] == ["popup"] * 3, (out, err)
+            assert "하나" not in out + err and "둘" not in out + err
+        print("Wine popup checks passed: X11 3, Win32 3, main stayed minimized")
     finally:
         for proc in [*readers, app]:
             if proc.poll() is None:

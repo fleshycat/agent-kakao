@@ -221,11 +221,8 @@ class Observation(unittest.TestCase):
 
 
 class Lifetimes(unittest.TestCase):
-    def test_preview_and_invalid_duration_fail_before_display_open(self):
+    def test_invalid_duration_fails_before_display_open(self):
         with patch.object(xs, "_X11", side_effect=AssertionError("display opened")):
-            with self.assertRaises(KakaoError) as caught:
-                next(xs.events(preview=True))
-            self.assertEqual(caught.exception.code, "unsupported_preview")
             for duration in (-1, float("inf"), float("nan"), "1", True, 10 ** 500):
                 with self.subTest(duration=duration), self.assertRaises(KakaoError) as caught:
                     next(xs.events(duration=duration))

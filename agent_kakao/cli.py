@@ -871,9 +871,6 @@ def parser():
     p.add_argument("--duration", type=float, help="positive seconds to listen; omit to run until Ctrl-C or TERM")
     p.add_argument("--webhook", help="explicitly POST sanitized events to HTTPS, or HTTP on loopback; optional signing "
                    "uses AGENT_KAKAO_WEBHOOK_SECRET; queue and retries are bounded")
-    p.add_argument("--preview", action="store_true", help="Win32 only: emit preview text solely for an exact --rooms "
-                   "title match that is unique in the configured allowlist; unmatched popups are dropped")
-    p.add_argument("--rooms", help="with --preview, comma-separated distinct existing allowlisted aliases; read_any is ignored")
     p = sub.add_parser("login", allow_abbrev=False, help="manage local KakaoTalk autofill")
     p.add_argument("action", choices=login.ACTIONS,
                    help="save from hidden terminal prompts, fill now, wait for a login form and fill once, or forget")
@@ -925,8 +922,7 @@ def main(argv=None):
         from . import listen
         sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace", newline="\n")
         sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace", newline="\n")
-        sys.exit(listen.run(source=args.source, duration=args.duration, webhook=args.webhook,
-                            preview=args.preview, rooms=args.rooms, config=CONFIG))
+        sys.exit(listen.run(source=args.source, duration=args.duration, webhook=args.webhook))
     if args.cmd == "login" and args.submit and args.action not in ("fill", "wait"):
         parser().error("--submit requires login fill or login wait")
     bridge = Bridge(data=DATA, config=CONFIG)

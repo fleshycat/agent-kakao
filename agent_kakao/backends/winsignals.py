@@ -2,13 +2,8 @@
 
 No app is launched and no input is sent. Only verified KakaoTalk.exe processes
 receive out-of-context WinEvent hooks. A popup signal is a structural candidate,
-not evidence of a message. Default operation never reads any window text.
-
-The optional preview adapter recognizes only two direct standard Static text
-controls, arranged vertically. This is an experimental structural convention,
-not a claim about any version of KakaoTalk's notification layout. Unsupported
-layouts remain signals without content. The caller must allowlist preview rooms
-before output or delivery. Close the iterator when stopping early to unhook it.
+not evidence of a message. No window text is ever read: only classes, styles and
+sizes. Close the iterator when stopping early to unhook it.
 """
 
 from collections import deque
@@ -32,12 +27,9 @@ WS_MINIMIZEBOX, WS_MAXIMIZEBOX, WS_DISABLED = 0x00020000, 0x00010000, 0x08000000
 WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW = 0x08000000, 0x00000080
 WS_EX_APPWINDOW, WS_EX_DLGMODALFRAME = 0x00040000, 0x00000001
 WS_EX_TOPMOST = 0x00000008
-WM_GETTEXT, WM_GETTEXTLENGTH = 0x000D, 0x000E
-SMTO_FLAGS = 0x0001 | 0x0002 | 0x0020  # BLOCK | ABORTIFHUNG | ERRORONEXIT
 _POLL, _SCAN, _HEARTBEAT = 0.05, 0.5, 10.0
 _SETTLE = 2.0  # KakaoTalk shows its alert 0 px high and then unrolls it
-_MAX_CHILDREN, _MAX_EVENTS, _MAX_TEXT = 64, 256, 2048
-_TEXT_BUDGET, _TEXT_TIMEOUT_MS = 0.25, 40
+_MAX_CHILDREN, _MAX_EVENTS = 64, 256
 _UNSUPPORTED = "Windows Python with WinEvent support is required"
 
 
@@ -46,7 +38,6 @@ class _Window:
     hwnd: int
     pid: int
     cls: str
-    atom: int
     style: int
     exstyle: int
     rect: tuple
@@ -54,15 +45,6 @@ class _Window:
     owner: int = 0
     root: int = 0
     visible: bool = True
-    standard_static: bool = False
-
-
-class _ClassInfo(ctypes.Structure):
-    _fields_ = [("size", w.UINT), ("style", w.UINT), ("proc", ctypes.c_void_p),
-                ("class_extra", ctypes.c_int), ("window_extra", ctypes.c_int),
-                ("instance", w.HINSTANCE), ("icon", w.HICON), ("cursor", w.HANDLE),
-                ("background", w.HBRUSH), ("menu", w.LPCWSTR), ("name", w.LPCWSTR),
-                ("small_icon", w.HICON)]
 
 
 def _is_kakao(path):
@@ -128,51 +110,9 @@ def _shaped(api, window):
     if children is None:
         return False
     # Input-bearing windows include normal main/login/chat/dialog layouts. Inspect
-    # classes only, including hidden controls; never ask an Edit for its text.
+    # classes only, including hidden controls.
     return (all(child.pid == window.pid for child in children)
             and (_reply_box(window, children) or not any(_input_class(child.cls) for child in children)))
-
-
-def _static_text(window, parent):
-    return (window.parent == parent.hwnd and window.pid == parent.pid
-            and window.visible and window.cls.casefold() == "static"
-            and window.standard_static and bool(window.style & WS_CHILD)
-            and not window.style & (WS_POPUP | WS_DISABLED | 0x00010000)
-            and not window.style & 0x0100  # SS_NOTIFY: an interactive Static
-            and window.style & 0x1F in {0, 1, 2, 0x0B, 0x0C})
-
-
-def _preview(api, window, identity, deadline):
-    children = api.children(window.hwnd)
-    if children is None or len(children) != 2:
-        return None
-    if not all(_static_text(child, window) for child in children):
-        return None
-    title, body = sorted(children, key=lambda child: child.rect[1])
-    left, top, right, bottom = window.rect
-    for child in (title, body):
-        x1, y1, x2, y2 = child.rect
-        if not (left <= x1 < x2 <= right and top <= y1 < y2 <= bottom):
-            return None
-    # Two aligned, nonoverlapping rows give exactly one geometric reading order.
-    if (title.rect[3] > body.rect[1]
-            or abs(title.rect[0] - body.rect[0]) > 4
-            or abs(title.rect[2] - body.rect[2]) > 4):
-        return None
-    if api.identity(window.pid) != identity or api.window(window.hwnd) != window:
-        return None
-    values = [api.text(child, identity, deadline) for child in (title, body)]
-    if (any(value is None or not value.strip() for value in values)
-            or len(values[0]) > 256 or "\n" in values[0] or "\r" in values[0]):
-        return None
-    # A popup can be reused for another room without changing its handles or
-    # layout. Never pair the old room title with a newly replaced preview.
-    if api.text(title, identity, deadline) != values[0]:
-        return None
-    if (api.identity(window.pid) != identity or api.window(window.hwnd) != window
-            or api.children(window.hwnd) != children):
-        return None
-    return {"title": values[0], "text": values[1]}
 
 
 class _Native:
@@ -205,13 +145,10 @@ class _Native:
             ("IsWindowVisible", [w.HWND], w.BOOL),
             ("GetWindowRect", [w.HWND, ctypes.POINTER(w.RECT)], w.BOOL),
             ("GetClassNameW", [w.HWND, w.LPWSTR, ctypes.c_int], ctypes.c_int),
-            ("GetClassInfoExW", [w.HINSTANCE, w.LPCWSTR, ctypes.POINTER(_ClassInfo)], w.BOOL),
             ("GetParent", [w.HWND], w.HWND),
             ("GetWindow", [w.HWND, w.UINT], w.HWND),
             ("GetAncestor", [w.HWND, w.UINT], w.HWND),
             ("GetForegroundWindow", [], w.HWND),
-            ("SendMessageTimeoutW", [w.HWND, w.UINT, w.WPARAM, w.LPARAM, w.UINT,
-                                     w.UINT, ctypes.POINTER(ctypes.c_size_t)], ctypes.c_ssize_t),
             ("PeekMessageW", [ctypes.POINTER(w.MSG), w.HWND, w.UINT, w.UINT, w.UINT], w.BOOL),
             ("TranslateMessage", [ctypes.POINTER(w.MSG)], w.BOOL),
             ("DispatchMessageW", [ctypes.POINTER(w.MSG)], ctypes.c_ssize_t),
@@ -222,15 +159,6 @@ class _Native:
         suffix = "PtrW" if ctypes.sizeof(ctypes.c_void_p) == 8 else "W"
         self._style = getattr(self.u, "GetWindowLong" + suffix)
         self._style.argtypes, self._style.restype = [w.HWND, ctypes.c_int], ctypes.c_ssize_t
-        self._atom = getattr(self.u, "GetClassLong" + suffix)
-        self._atom.argtypes, self._atom.restype = [w.HWND, ctypes.c_int], ctypes.c_size_t
-        info = _ClassInfo()
-        info.size = ctypes.sizeof(info)
-        # Wine returns the runtime class atom here (confirmed with an isolated
-        # synthetic fixture). Windows documents only nonzero success: a platform
-        # returning just TRUE cannot prove the atom and gets signal-only output.
-        atom = self.u.GetClassInfoExW(None, "Static", ctypes.byref(info))
-        self._static_atom = atom if 1 < atom <= 0xFFFF else None
         for name, args, result in (
             ("CreateToolhelp32Snapshot", [w.DWORD, w.DWORD], w.HANDLE),
             ("Process32FirstW", [w.HANDLE, ctypes.c_void_p], w.BOOL),
@@ -321,13 +249,11 @@ class _Native:
         cls = ctypes.create_unicode_buffer(256)
         if not self.u.GetClassNameW(hwnd, cls, len(cls)):
             return None
-        return _Window(int(hwnd), pid.value, cls.value, self._atom(hwnd, -32),
+        return _Window(int(hwnd), pid.value, cls.value,
                        self._style(hwnd, -16) & 0xFFFFFFFF, self._style(hwnd, -20) & 0xFFFFFFFF,
                        (rect.left, rect.top, rect.right, rect.bottom),
                        int(self.u.GetParent(hwnd) or 0), int(self.u.GetWindow(hwnd, 4) or 0),
-                       int(self.u.GetAncestor(hwnd, 2) or 0), bool(self.u.IsWindowVisible(hwnd)),
-                       bool(cls.value.casefold() == "static" and self._static_atom
-                            and self._atom(hwnd, -32) == self._static_atom))
+                       int(self.u.GetAncestor(hwnd, 2) or 0), bool(self.u.IsWindowVisible(hwnd)))
 
     def children(self, parent):
         # GetWindow traversal is bounded, including on malformed/destroying trees.
@@ -350,36 +276,6 @@ class _Native:
     def foreground(self):
         return int(self.u.GetForegroundWindow() or 0)
 
-    def text(self, window, identity, deadline):
-        """Only bounded read-only messages to a repeatedly verified Static."""
-        def request(message, size=0, address=0):
-            parent = self.window(window.parent)
-            if (parent is None or self.window(window.hwnd) != window
-                    or not _static_text(window, parent) or self.identity(window.pid) != identity):
-                return None
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return None
-            result = ctypes.c_size_t()
-            timeout = max(1, min(_TEXT_TIMEOUT_MS, int(remaining * 1000)))
-            if not self.u.SendMessageTimeoutW(window.hwnd, message, size, address,
-                                             SMTO_FLAGS, timeout, ctypes.byref(result)):
-                return None
-            return result.value
-
-        length = request(WM_GETTEXTLENGTH)
-        if length is None or not 0 < length <= _MAX_TEXT:
-            return None
-        buffer = ctypes.create_unicode_buffer(length + 1)
-        copied = request(WM_GETTEXT, length + 1, ctypes.addressof(buffer))
-        try:
-            units = len(buffer.value.encode("utf-16-le")) // 2
-        except UnicodeEncodeError:
-            return None
-        if copied != length or units != length or request(WM_GETTEXTLENGTH) != length:
-            return None
-        return buffer.value
-
     def pump(self, seconds):
         milliseconds = max(0, math.ceil(seconds * 1000))
         result = self.u.MsgWaitForMultipleObjectsEx(0, None, milliseconds, 0x04FF, 0x0004)
@@ -396,8 +292,8 @@ class _Native:
         return True
 
 
-def events(*, duration=None, preview=False):
-    """Yield status and newly shown popup candidates, with no content by default."""
+def events(*, duration=None):
+    """Yield status and newly shown popup candidates, without any content."""
     if duration is not None:
         try:
             duration = float(duration)
@@ -427,15 +323,10 @@ def events(*, duration=None, preview=False):
                 hooks[pid] = identity, api.attach(pid, receive)
         return found != previous
 
-    def signal(key, identity, window):
+    def signal(key, window):
         seen.add(key)
         width, height = _size(window)
-        found = {"kind": "popup", "key": secrets.token_hex(16), "width": width, "height": height}
-        if preview:
-            content = _preview(api, window, identity, min(deadline, time.monotonic() + _TEXT_BUDGET))
-            if content is not None:
-                found.update(content)
-        return found
+        return {"kind": "popup", "key": secrets.token_hex(16), "width": width, "height": height}
 
     def unrolled():
         """Popups that were shown too small and have now kept a valid size for a moment."""
@@ -449,7 +340,7 @@ def events(*, duration=None, preview=False):
                 unrolling[key] = identity, _size(window), now, until
             elif _sized(window) and now - since >= _POLL:
                 del unrolling[key]
-                yield key, identity, window
+                yield key, window
 
     try:
         sync()
@@ -488,7 +379,7 @@ def events(*, duration=None, preview=False):
                     continue
                 if not _sized(window):
                     continue
-                found = signal(key, identity, window)
+                found = signal(key, window)
                 if time.monotonic() < deadline:
                     yield found
             for item in unrolled():

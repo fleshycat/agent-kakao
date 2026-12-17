@@ -1,5 +1,5 @@
 """Passive CLI event policy. No Bridge, UI actions, message history or persistent state."""
-from collections import Counter, OrderedDict
+from collections import OrderedDict
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
@@ -7,7 +7,6 @@ import importlib
 import json
 import math
 import os
-from pathlib import Path
 import signal
 import sys
 import threading
@@ -20,13 +19,9 @@ DEDUP_SECONDS, DEDUP_LIMIT = 15, 1024
 WEBHOOK_PENDING, WEBHOOK_WAIT = 100, 3
 _DIAGNOSTIC_LOCK = threading.Lock()
 ERRORS = {
-    "invalid_args": "use listen --source auto|x11|win32 [--duration positive-seconds] [--webhook URL] "
-                    "[--preview --rooms aliases]",
+    "invalid_args": "use listen --source auto|x11|win32 [--duration positive-seconds] [--webhook URL]",
     "unsupported_platform": "listen requires native Linux X11 or Windows Win32",
     "unsupported_source": "the selected event source requires its native operating system",
-    "preview_unavailable": "preview requires the Win32 source and explicit allowlisted aliases",
-    "room_not_allowed": "every preview alias must exist in the configured room allowlist with an exact title",
-    "config_unavailable": "could not revalidate the preview allowlist",
     "webhook_refused": "use an HTTPS webhook URL, or HTTP only to loopback, without URL credentials",
     "webhook_failed": "webhook delivery failed, was dropped, or did not finish before shutdown",
     "stdout_failed": "could not write the event stream",
@@ -84,36 +79,6 @@ def _backend(source):
     return importlib.import_module(".backends." + ("xsignals" if source == "x11" else "winsignals"), __package__)
 
 
-def _aliases(rooms):
-    if not isinstance(rooms, str):
-        raise KakaoError("invalid_args")
-    aliases = tuple(a.strip() for a in rooms.split(","))
-    if not all(aliases) or len(set(aliases)) != len(aliases):
-        raise KakaoError("invalid_args")
-    return aliases
-
-
-def _titles(config, aliases):
-    """Read the current explicit allowlist. read_any and title-as-alias fallbacks never apply."""
-    try:
-        cfg = json.loads(Path(config).read_text("utf-8"))
-        rooms = cfg["rooms"]
-        if not isinstance(rooms, dict):
-            raise ValueError
-        titles = {}
-        for alias in aliases:
-            room = rooms.get(alias)
-            title = room.get("title") if isinstance(room, dict) else None
-            if not isinstance(title, str) or not title.strip():
-                raise KakaoError("room_not_allowed")
-            titles[alias] = title
-        counts = Counter(room["title"] for room in rooms.values() if isinstance(room, dict)
-                         and isinstance(room.get("title"), str))
-        return {alias: title for alias, title in titles.items() if counts[title] == 1}
-    except (OSError, ValueError, TypeError, KeyError, UnicodeError):
-        raise KakaoError("config_unavailable") from None
-
-
 class Dedup:
     """Fixed-size, expiring hashes; raw backend keys and events are never retained."""
 
@@ -168,15 +133,13 @@ def _check_webhook(url):
         raise KakaoError("webhook_refused") from None
 
 
-def run(*, source="auto", duration=None, webhook=None, preview=False, rooms=None, config=None,
-        stdout=None, stderr=None):
+def run(*, source="auto", duration=None, webhook=None, stdout=None, stderr=None):
     """Run a bounded-memory NDJSON listener, returning its CLI exit status. No events are saved."""
     with _signals():
-        return _run(source=source, duration=duration, webhook=webhook, preview=preview, rooms=rooms, config=config,
-                    stdout=stdout, stderr=stderr)
+        return _run(source=source, duration=duration, webhook=webhook, stdout=stdout, stderr=stderr)
 
 
-def _run(*, source, duration, webhook, preview, rooms, config, stdout, stderr):
+def _run(*, source, duration, webhook, stdout, stderr):
     stdout, stderr = sys.stdout if stdout is None else stdout, sys.stderr if stderr is None else stderr
     selected, iterator, publisher = None, None, None
     emitted = dropped = duplicates = 0
@@ -194,13 +157,6 @@ def _run(*, source, duration, webhook, preview, rooms, config, stdout, stderr):
                                      or not math.isfinite(duration) or duration <= 0):
             raise KakaoError("invalid_args")
         selected = _source(source)
-        if preview:
-            if selected != "win32" or rooms is None:
-                raise KakaoError("preview_unavailable")
-            aliases = _aliases(rooms)
-            _titles(config, aliases)
-        elif rooms is not None:
-            raise KakaoError("invalid_args")
         if webhook is not None:
             _check_webhook(webhook)
         dedup = Dedup()
@@ -213,7 +169,7 @@ def _run(*, source, duration, webhook, preview, rooms, config, stdout, stderr):
             except Exception:
                 raise KakaoError("webhook_failed") from None
         deadline = None if duration is None else time.monotonic() + duration
-        iterator = iter(_backend(selected).events(duration=duration, preview=preview))
+        iterator = iter(_backend(selected).events(duration=duration))
         for event in iterator:
             now = time.monotonic()
             if deadline is not None and now >= deadline:
@@ -238,15 +194,6 @@ def _run(*, source, duration, webhook, preview, rooms, config, stdout, stderr):
                 continue
             out = {"type": "popup", "source": selected,
                    "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "untrusted": True}
-            if preview:
-                # Recheck each emission, including webhook delivery, without using Bridge or a cached policy.
-                titles = _titles(config, aliases)
-                matches = [alias for alias, title in titles.items() if title == event.get("title")]
-                text = event.get("text")
-                if len(matches) != 1 or not isinstance(text, str) or not text.strip():
-                    dropped += 1
-                    continue
-                out.update(type="preview", room=matches[0], text=text)
             if dedup.duplicate(key, now):
                 duplicates += 1
                 continue

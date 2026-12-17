@@ -379,14 +379,12 @@ agent-kakao run [--interval INTERVAL] [--once]
 ### listen
 
 ```text
-agent-kakao listen [--source SOURCE] [--duration DURATION] [--webhook WEBHOOK] [--preview] [--rooms ROOMS]
+agent-kakao listen [--source SOURCE] [--duration DURATION] [--webhook WEBHOOK]
 ```
 
 - `--source`: native event source; auto uses X11 on Linux or Win32 on Windows
 - `--duration`: positive seconds to listen; omit to run until Ctrl-C or TERM
 - `--webhook`: explicitly POST sanitized events to HTTPS, or HTTP on loopback; optional signing uses AGENT_KAKAO_WEBHOOK_SECRET; queue and retries are bounded
-- `--preview`: Win32 only: emit preview text solely for an exact --rooms title match that is unique in the configured allowlist; unmatched popups are dropped
-- `--rooms`: with --preview, comma-separated distinct existing allowlisted aliases; read_any is ignored
 
 ### watch
 

@@ -1,11 +1,12 @@
 """Run with PYTHONPATH=. python tests/winsignals_check.py on Linux or Windows.
 
-Only synthetic process/window metadata and text are used; no desktop is touched.
+Only synthetic process/window metadata is used; no desktop is touched.
 """
 
 import ctypes
 from dataclasses import replace
 import math
+from pathlib import Path
 import types
 import unittest
 from unittest.mock import Mock, patch
@@ -15,7 +16,7 @@ from agent_kakao.errors import KakaoError
 
 
 def popup(**changes):
-    base = win._Window(100, 42, "SyntheticPopup", 50100,
+    base = win._Window(100, 42, "SyntheticPopup",
                        win.WS_POPUP | win.WS_VISIBLE,
                        win.WS_EX_NOACTIVATE | win.WS_EX_TOOLWINDOW,
                        (10, 20, 330, 140), root=100)
@@ -23,9 +24,9 @@ def popup(**changes):
 
 
 def static(hwnd=101, rect=(20, 30, 320, 50), **changes):
-    base = win._Window(hwnd, 42, "Static", 49177,
+    base = win._Window(hwnd, 42, "Static",
                        win.WS_CHILD | win.WS_VISIBLE, 0, rect,
-                       parent=100, root=100, standard_static=True)
+                       parent=100, root=100)
     return replace(base, **changes)
 
 
@@ -36,7 +37,7 @@ def alert(height=0, **changes):
 
 
 def reply_box(**changes):
-    return static(**{"cls": "RICHEDIT50W", "standard_static": False, **changes})
+    return static(**{"cls": "RICHEDIT50W", **changes})
 
 
 class Clock:
@@ -52,8 +53,7 @@ class Desktop:
         self.process_map = {42: 123} if running else {}
         self.windows = {100: popup()}
         self.child_map = {100: []}
-        self.texts = {101: "Fixture room", 102: "Fixture preview \U0001f642"}
-        self.reads, self.attached, self.detached = [], [], []
+        self.attached, self.detached = [], []
         self.callbacks, self.scheduled = {}, []
         self.active, self.serial, self.fail_pid = 0, 0, None
         self.stop, self.pump_error = False, None
@@ -85,15 +85,6 @@ class Desktop:
 
     def foreground(self):
         return self.active
-
-    def text(self, child, identity, deadline):
-        self.reads.append((child.hwnd, identity, deadline))
-        assert child.cls == "Static" and child.parent == 100
-        return self.texts.get(child.hwnd)
-
-    def preview_layout(self):
-        self.child_map[100] = [static(), static(102, (20, 60, 320, 120))]
-        self.windows.update((child.hwnd, child) for child in self.child_map[100])
 
     def emit(self, event=win.EVENT_OBJECT_SHOW, hwnd=100, pid=42):
         for hook, callback in tuple(self.callbacks.items()):
@@ -128,95 +119,16 @@ class Signals(unittest.TestCase):
     def run_events(self, **options):
         return list(win.events(duration=options.pop("duration", 0.3), **options))
 
-    def test_default_popup_contains_no_text_and_never_reads_it(self):
-        self.desktop.preview_layout()
+    def test_popup_signal_has_only_an_opaque_key_and_its_size(self):
         self.desktop.at(0.05, self.desktop.emit)
         result = self.run_events()
         self.assertEqual(result[0], {"kind": "status", "running": True})
         self.assertEqual(set(result[1]), {"kind", "key", "width", "height"})
         self.assertEqual((result[1]["width"], result[1]["height"]), (320, 120))
-        self.assertEqual(self.desktop.reads, [])
-        self.assertNotIn("Fixture", str(result))
         self.assertEqual(self.desktop.attached, self.desktop.detached)
 
     def test_existing_popup_is_not_reported_without_show_event(self):
         self.assertEqual(self.run_events(), [{"kind": "status", "running": True}])
-
-    def test_preview_reads_only_verified_two_static_children(self):
-        self.desktop.preview_layout()
-        self.desktop.child_map[100].reverse()  # Geometric order, not enumeration order.
-        self.desktop.at(0.05, self.desktop.emit)
-        result = self.run_events(preview=True)
-        self.assertEqual(result[1]["title"], "Fixture room")
-        self.assertEqual(result[1]["text"], "Fixture preview \U0001f642")
-        self.assertEqual([read[0] for read in self.desktop.reads], [101, 102, 101])
-        self.assertTrue(all(read[2] <= 0.3 for read in self.desktop.reads))
-
-    def test_unsupported_preview_layouts_do_not_read_any_text(self):
-        layouts = [
-            [], [static()],
-            [static(), static(102, (20, 60, 320, 120)), static(103)],
-            [static(), static(102, (20, 60, 320, 120), visible=False)],
-            [static(), static(102, (20, 60, 320, 120), cls="CustomCanvas")],
-            [static(), static(102, (20, 60, 320, 120), parent=101)],
-            [static(), static(102, (20, 60, 320, 120), standard_static=False)],
-            [static(), static(102, (20, 60, 320, 120), style=win.WS_CHILD | 3)],
-            [static(), static(102, (20, 60, 320, 120), style=win.WS_CHILD | 0x100)],
-            [static(), static(102, (20, 60, 320, 120), style=win.WS_CHILD | 0x10000)],
-            [static(), static(102, (20, 40, 320, 120))],
-            [static(), static(102, (60, 60, 320, 120))],
-            [static(), static(102, (20, 60, 340, 120))],
-        ]
-        for layout in layouts:
-            with self.subTest(layout=layout):
-                self.desktop.child_map[100] = layout
-                self.assertIsNone(win._preview(self.desktop, popup(), 123, 0.3))
-        self.assertEqual(self.desktop.reads, [])
-
-    def test_mixed_custom_layout_is_signal_only(self):
-        self.desktop.child_map[100] = [static(), static(102, cls="CustomCanvas")]
-        self.desktop.at(0.05, self.desktop.emit)
-        result = self.run_events(preview=True)
-        self.assertEqual(len(result), 2)
-        self.assertNotIn("title", result[1])
-        self.assertEqual(self.desktop.reads, [])
-
-    def test_timeout_empty_or_ambiguous_preview_never_leaks_partial_text(self):
-        self.desktop.preview_layout()
-        for title, text in [("Fixture room", None), ("Fixture room", ""),
-                            ("\nAmbiguous title", "body"), ("a" * 257, "body")]:
-            with self.subTest(title=title, text=text):
-                self.desktop.texts = {101: title, 102: text}
-                self.assertIsNone(win._preview(self.desktop, popup(), 123, 0.3))
-
-    def test_layout_change_after_text_read_discards_all_content(self):
-        self.desktop.preview_layout()
-        original = self.desktop.text
-
-        def changed(child, identity, deadline):
-            value = original(child, identity, deadline)
-            self.desktop.windows[100] = replace(popup(), rect=(10, 20, 340, 140))
-            return value
-
-        self.desktop.text = changed
-        self.assertIsNone(win._preview(self.desktop, popup(), 123, 0.3))
-
-    def test_reused_popup_room_change_discards_all_content(self):
-        self.desktop.preview_layout()
-        original = self.desktop.text
-
-        def changed(child, identity, deadline):
-            value = original(child, identity, deadline)
-            if child.hwnd == 102:
-                self.desktop.texts[101] = "Different fixture room"
-            return value
-
-        self.desktop.text = changed
-        self.desktop.at(0.05, self.desktop.emit)
-        result = self.run_events(preview=True)
-        self.assertNotIn("title", result[1])
-        self.assertNotIn("text", result[1])
-        self.assertEqual([read[0] for read in self.desktop.reads], [101, 102, 101])
 
     def test_filters_normal_main_login_chat_dialog_and_tiny_windows(self):
         original = popup()
@@ -237,7 +149,6 @@ class Signals(unittest.TestCase):
         for window in rejected:
             with self.subTest(window=window):
                 self.assertFalse(win._candidate(self.desktop, window))
-        self.assertEqual(self.desktop.reads, [])
 
     def test_active_or_foreign_owned_popup_is_rejected(self):
         self.desktop.active = 100
@@ -248,13 +159,12 @@ class Signals(unittest.TestCase):
         self.desktop.windows[10] = popup(hwnd=10)
         self.assertTrue(win._candidate(self.desktop, popup(owner=10)))
 
-    def test_standard_inputs_even_hidden_never_read_or_emit(self):
+    def test_standard_inputs_even_hidden_never_emit(self):
         for cls in ("Edit", "RICHEDIT50W", "RichEdit20W", "ComboBox", "Button",
                     "ListBox", "SysListView32", "SysTreeView32", "#32770"):
             with self.subTest(cls=cls):
                 self.desktop.child_map[100] = [static(cls=cls, visible=False)]
                 self.assertFalse(win._candidate(self.desktop, popup()))
-        self.assertEqual(self.desktop.reads, [])
 
     def unroll(self, *heights, start=0.05, step=0.05, **changes):
         def grow(height, show=False):
@@ -268,15 +178,9 @@ class Signals(unittest.TestCase):
     def test_kakaotalk_alert_that_unrolls_is_reported_once_at_its_full_size(self):
         self.unroll(0, 16, 56, 97, 138)
         self.desktop.at(0.6, self.desktop.emit)  # shown again without a hide
-        for preview in (False, True):
-            with self.subTest(preview=preview):
-                result = self.run_events(duration=1.5, preview=preview)
-                self.assertEqual([event["kind"] for event in result], ["status", "popup"])
-                self.assertEqual((result[1]["width"], result[1]["height"]), (310, 138))
-                self.assertEqual(set(result[1]), {"kind", "key", "width", "height"})
-                self.clock.now = 0
-                self.unroll(0, 16, 56, 97, 138)
-        self.assertEqual(self.desktop.reads, [])
+        result = self.run_events(duration=1.5)
+        self.assertEqual([event["kind"] for event in result], ["status", "popup"])
+        self.assertEqual((result[1]["width"], result[1]["height"]), (310, 138))
 
     def test_alert_reused_after_a_hide_is_a_new_signal(self):
         self.unroll(0, 138)
@@ -306,7 +210,6 @@ class Signals(unittest.TestCase):
                 # Growing only after the wait is over is not an alert being animated in.
                 self.desktop.at(2.5, lambda: self.desktop.windows.update({100: alert(138)}))
                 self.assertNotIn("popup", [event["kind"] for event in self.run_events(duration=3)])
-        self.assertEqual(self.desktop.reads, [])
 
     def test_reply_box_is_accepted_only_in_the_alert_layout(self):
         self.desktop.child_map[100] = [reply_box()]
@@ -324,15 +227,13 @@ class Signals(unittest.TestCase):
                 self.assertFalse(win._candidate(self.desktop, alert(138)))
         self.desktop.child_map[100], self.desktop.active = [reply_box()], 100
         self.assertFalse(win._candidate(self.desktop, alert(138)))  # the user is typing a quick reply
-        self.assertEqual(self.desktop.reads, [])
 
     def test_same_process_child_event_and_foreign_pid_event_are_rejected(self):
         self.desktop.windows[101] = static()
         self.desktop.windows[200] = popup(hwnd=200, root=200, pid=99)
         self.desktop.at(0.05, lambda: self.desktop.emit(hwnd=101))
         self.desktop.at(0.10, lambda: self.desktop.emit(hwnd=200))
-        self.assertEqual(len(self.run_events(preview=True)), 1)
-        self.assertEqual(self.desktop.reads, [])
+        self.assertEqual(len(self.run_events()), 1)
 
     def test_duplicate_show_suppressed_hide_then_show_has_new_opaque_key(self):
         self.desktop.at(0.05, lambda: (self.desktop.emit(), self.desktop.emit()))
@@ -418,53 +319,10 @@ class Signals(unittest.TestCase):
 
 
 class Native(unittest.TestCase):
-    def test_runtime_static_class_atom_and_boolean_only_platforms_fail_closed(self):
-        class Function:
-            def __init__(self, implementation=lambda *_: 1):
-                self.implementation = implementation
-
-            def __call__(self, *args):
-                return self.implementation(*args)
-
-        class DLL:
-            def __getattr__(self, name):
-                function = Function()
-                setattr(self, name, function)
-                return function
-
-        for returned_atom, child_atom, expected in ((49177, 49177, True),
-                                                    (49200, 49177, False),
-                                                    (1, 49177, False),
-                                                    (0, 49177, False),
-                                                    (0x10000, 49177, False)):
-            with self.subTest(returned_atom=returned_atom, child_atom=child_atom):
-                native = object.__new__(win._Native)
-                native.u, native.k = DLL(), DLL()
-                native.callback_type = ctypes.CFUNCTYPE(None)
-                native.u.GetClassInfoExW = Function(lambda *_: returned_atom)
-
-                def pid(_hwnd, pointer):
-                    pointer._obj.value = 42
-                    return 1
-
-                def rect(_hwnd, pointer):
-                    pointer._obj.left, pointer._obj.top = 20, 30
-                    pointer._obj.right, pointer._obj.bottom = 320, 50
-                    return 1
-
-                def classname(_hwnd, buffer, _size):
-                    buffer.value = "Static"
-                    return 6
-
-                native.u.GetWindowThreadProcessId = Function(pid)
-                native.u.GetWindowRect = Function(rect)
-                native.u.GetClassNameW = Function(classname)
-                suffix = "PtrW" if ctypes.sizeof(ctypes.c_void_p) == 8 else "W"
-                setattr(native.u, "GetWindowLong" + suffix, Function(lambda *_: win.WS_CHILD))
-                setattr(native.u, "GetClassLong" + suffix, Function(lambda *_: child_atom))
-                native._bind()
-                self.assertEqual(native.window(101).standard_static, expected)
-                self.assertNotIn("GetWindowTextW", vars(native.u))
+    def test_no_window_text_api_exists_in_the_backend(self):
+        source = Path(win.__file__).read_text("utf-8")
+        for name in ("GetWindowText", "SendMessage", "GETTEXT", "GetDlgItemText", "OpenClipboard"):
+            self.assertNotIn(name, source)
 
     def test_non_windows_import_is_safe_and_events_reports_unsupported(self):
         with patch.object(win.sys, "platform", "linux"):
@@ -571,63 +429,6 @@ class Native(unittest.TestCase):
         with self.assertRaises(KakaoError) as caught:
             native.processes()
         self.assertEqual(caught.exception.code, "signal_process_scan_failed")
-
-    def text_api(self, value="Synthetic \U0001f642", fail_message=None, changed=False):
-        native = object.__new__(win._Native)
-        window = static()
-        calls = []
-        native.window = lambda hwnd: window if hwnd == window.hwnd else popup()
-        native.identity = lambda _pid: 123
-        units = len(value.encode("utf-16-le")) // 2
-
-        def send(hwnd, message, size, address, flags, timeout, result):
-            calls.append((hwnd, message, flags, timeout))
-            if message == fail_message:
-                return 0
-            result._obj.value = units + int(changed and len(calls) == 3)
-            if message == win.WM_GETTEXT:
-                buffer = ctypes.create_unicode_buffer(value)
-                ctypes.memmove(address, buffer, ctypes.sizeof(buffer))
-            return 1
-
-        native.u = types.SimpleNamespace(SendMessageTimeoutW=send)
-        return native, window, calls
-
-    def test_text_uses_only_bounded_read_messages_and_accepts_utf16_emoji(self):
-        native, window, calls = self.text_api()
-        with patch.object(win.time, "monotonic", return_value=0):
-            self.assertEqual(native.text(window, 123, 0.1), "Synthetic \U0001f642")
-        self.assertEqual([call[1] for call in calls], [win.WM_GETTEXTLENGTH, win.WM_GETTEXT,
-                                                     win.WM_GETTEXTLENGTH])
-        self.assertTrue(all(call[0] == 101 and call[2] == win.SMTO_FLAGS
-                            and 0 < call[3] <= 40 for call in calls))
-
-    def test_timeouts_changed_lengths_and_deadline_discard_text(self):
-        for options in ({"fail_message": win.WM_GETTEXTLENGTH},
-                        {"fail_message": win.WM_GETTEXT}, {"changed": True},
-                        {"value": "a" * (win._MAX_TEXT + 1)}):
-            with self.subTest(options=options):
-                native, window, _ = self.text_api(**options)
-                with patch.object(win.time, "monotonic", return_value=0):
-                    self.assertIsNone(native.text(window, 123, 0.1))
-        native, window, calls = self.text_api()
-        with patch.object(win.time, "monotonic", return_value=1):
-            self.assertIsNone(native.text(window, 123, 0.1))
-        self.assertEqual(calls, [])
-
-    def test_text_never_reads_edit_password_impostor_or_reused_pid(self):
-        for changes in ({"cls": "Edit"}, {"standard_static": False},
-                        {"pid": 99}, {"parent": 999}, {"style": win.WS_CHILD | 3}):
-            with self.subTest(changes=changes):
-                native, window, calls = self.text_api()
-                with patch.object(win.time, "monotonic", return_value=0):
-                    self.assertIsNone(native.text(replace(window, **changes), 123, 0.1))
-                self.assertEqual(calls, [])
-        native, window, calls = self.text_api()
-        native.identity = lambda _: 999
-        with patch.object(win.time, "monotonic", return_value=0):
-            self.assertIsNone(native.text(window, 123, 0.1))
-        self.assertEqual(calls, [])
 
     def test_child_enumeration_rejects_cycles_and_excessive_trees(self):
         native = object.__new__(win._Native)

@@ -18,6 +18,8 @@ KakaoTalk for AI agents: read, send and organize KakaoTalk chats through the **K
 
 한국어 문서: [README.md](README.md) · Every command and flag, generated from the code: [docs/COMMANDS.md](docs/COMMANDS.md)
 
+**Linux with Wine** has an experimental passive listener in this checkout. Run `python3 -m agent_kakao.cli listen --duration 60` from the repository on the same X11 desktop. It reports possible popup activity without opening chats. No message text, storage or network delivery by default. See [Wine setup and limits](docs/WINE.md).
+
 ```bash
 agent-kakao read family -n 20
 ```
@@ -35,7 +37,7 @@ agent-kakao read family -n 20
 }
 ```
 
-Every command prints one JSON envelope like this, or an error with `code`, `message` and `retry` (`safe`, `wait` or `no`). Retry only when `retry` is `safe`; wait first when it is `wait`. Exit codes: 0 ok, 1 error envelope, 2 bad arguments.
+Most commands print one JSON envelope like this, or an error with `code`, `message` and `retry` (`safe`, `wait` or `no`). Retry only when `retry` is `safe`; wait first when it is `wait`. Exit codes: 0 ok, 1 error envelope, 2 bad arguments. `listen` and `watch --ndjson` print one JSON object per event.
 
 ## Contents
 

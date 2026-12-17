@@ -1,0 +1,15 @@
+#!/bin/sh
+# Use Windows Python in the same Wine desktop as KakaoTalk. No pip install in the prefix.
+set -eu
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+python=${AGENT_KAKAO_WINE_PYTHON:-"$root/build/wine-python/python.exe"}
+if [ ! -f "$python" ]; then
+    echo 'Set AGENT_KAKAO_WINE_PYTHON to the absolute Linux path of Windows python.exe (see docs/WINE.md).' >&2
+    exit 1
+fi
+export WINEDEBUG="${WINEDEBUG:--all}"
+cd "$root"
+exec wine "$python" -c 'import os, sys
+sys.path.insert(0, os.getcwd())
+from agent_kakao.cli import main
+main()' "$@"

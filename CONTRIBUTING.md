@@ -26,6 +26,21 @@ python -m venv .venv
 python -m pip install -e .
 ```
 
+## Module boundaries
+
+| Module | Responsibility |
+|---|---|
+| `messages.py` | Parse chat text and merge transcripts without platform dependencies. |
+| `logs.py` | Rank searches, find plans, calculate statistics and export Markdown, JSONL or ICS. |
+| `ui.py` | Identify menus, filter chips, chat bubbles and dialogs from pixels. |
+| `backends/` | Control the desktop app through [the platform interface](docs/BACKEND.md). Keep permissions and send policy out of the backends. |
+| `bridge.py` | Enforce permissions, limits, approvals and locking. Manage logs and state. |
+| `cli.py` | Parse arguments, expose MCP tools and format JSON results and retry hints. |
+| `errors.py` | Define `KakaoError` and stable error codes shared across layers. |
+
+`agent_kakao.core` and `agent_kakao.win32` preserve existing imports. `tests/modules_check.py`
+checks those imports and verifies that layers use each other's public methods.
+
 ## Tests
 
 None of these touch KakaoTalk. CI runs them on Windows and macOS for Python 3.11 and 3.14 on every pull request ([tests.yml](.github/workflows/tests.yml)).
@@ -54,6 +69,8 @@ On Windows PowerShell 5, `>` writes UTF-16, so go through cmd: `cmd /c "python -
 
 If a change touches real KakaoTalk behaviour (sending, menus, the macOS Accessibility tree), say in the pull request what you ran by hand, on which OS and KakaoTalk version, and in which room (your own chat is best: `agent-kakao selftest me`). For a full pass on a Mac, run the manual live suite in [docs/LIVE_TESTS.md](docs/LIVE_TESTS.md); it is never part of CI.
 
+The macOS backend is tracked in [#5](https://github.com/seunggabi/agent-kakao/issues/5). For a static check of the live suite, run `python tests/live/live_check.py --self-check`.
+
 ## Commits
 
 Write commit messages as `type(scope): summary (#issue)`, with the issue number at the end of the first line:
@@ -69,8 +86,8 @@ fix(read): a long reply can still be expanded with full (#123)
 
 - Link the issue in the description with `Closes #<issue>`, so merging closes it.
 - Keep each pull request to one topic, with tests for new logic.
-- Respect the module boundaries in [README.en.md#development](README.en.md#development); `tests/modules_check.py` enforces them.
-- Update both `README.md` (Korean, the default) and `README.en.md` when behaviour changes.
+- Respect the [module boundaries](#module-boundaries) enforced by `tests/modules_check.py`.
+- Update both `README.md` (Korean, the default) and `README.en.md` when behaviour changes. Keep the corresponding Korean and English guides in `docs/` in sync.
 - New safety switches default to the safe side. New commands that widen access, run programs or click through dialogs stay CLI only, not MCP. An existing read command may use a dialog internally when only a config switch, off by default, turns it on (`history_export`).
 - Do not bump the version; releases are cut by the maintainer ([docs/PUBLISHING.md](docs/PUBLISHING.md)).
 

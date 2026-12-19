@@ -1,6 +1,6 @@
 # agent-kakao
 
-**Подключите KakaoTalk к Claude Code, Codex или Cursor, чтобы быстро разбирать пропущенные переписки и готовить ответы.**
+**Подключите KakaoTalk к Claude Code, Codex или Cursor, чтобы разбирать пропущенные переписки и готовить ответы.**
 
 agent-kakao — это CLI и MCP-сервер, который управляет настольным приложением KakaoTalk в Windows и macOS. Запускайте команды в терминале или поручите это AI-агенту.
 
@@ -223,7 +223,7 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 |---|---|---|
 | Чтение и отправка в любой чат по точному названию | Разрешено | Чтение только зарегистрированных чатов |
 | Общий переключатель отправки | Вкл. | Выкл. |
-| Просмотр загрузок | Разрешено | Запрещено |
+| Список загрузок | Разрешено | Запрещено |
 | Чаты без настройки `send` | Отправка разрешена | Отправка запрещена |
 | Безопасный режим | Выкл. | `on` |
 | MCP-инструменты | По умолчанию `all` | `--tools read` |
@@ -241,7 +241,7 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 1. Оставьте `read_any`, `send_any` и `defaults.send` равными `false`.
 2. Убедитесь, что ни у одного другого чата нет `"send": true`.
 3. Установите `"send": true` и `"approve": true` только для чата, в который будете отправлять.
-4. Установите общий `send_enabled` в `true`. Безопасный режим можно оставить `on`.
+4. Задайте общему `send_enabled` значение `true`. Безопасный режим можно оставить `on`.
 5. Проверьте чат и текст командой `agent-kakao send family "Got it" --dry-run`. Этой команде тоже нужно разрешение на отправку.
 
 Чтобы отправлять через MCP, замените `--tools read` на `--tools send` в конфигурации клиента и переподключитесь.
@@ -281,7 +281,7 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 
 ## Участие в разработке
 
-[Сообщите об ошибке](https://github.com/seunggabi/agent-kakao/issues/new/choose) и приложите вывод `agent-kakao doctor`. Не включайте названия чатов и текст сообщений. О проблемах безопасности сообщайте через [закрытый процесс](SECURITY.md).
+[Сообщите об ошибке](https://github.com/seunggabi/agent-kakao/issues/new/choose) и приложите вывод `agent-kakao doctor`. Не включайте названия чатов и текст сообщений. О проблемах безопасности сообщайте в порядке [конфиденциального сообщения](SECURITY.md).
 
 [Участие в разработке](CONTRIBUTING.md) · [Границы модулей](CONTRIBUTING.md#module-boundaries) · [Live-тесты](docs/LIVE_TESTS.md) · [Релизы](https://github.com/seunggabi/agent-kakao/releases)
 

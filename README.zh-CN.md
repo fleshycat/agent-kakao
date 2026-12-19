@@ -29,7 +29,7 @@ agent-kakao 是一个 CLI 和 MCP 服务器，用来操作 Windows 和 macOS 上
 <a name="quick-start"></a>
 ## 快速开始
 
-先关闭发送功能，**只读取一个聊天**。把 KakaoTalk 界面语言设为韩语并登录。选一个标题不与其他聊天重复的聊天。
+先关闭发送功能，**只读取一个聊天**。把 KakaoTalk 界面语言设为韩语并登录。选择一个标题唯一的聊天。
 
 ### 1. 安装
 
@@ -84,7 +84,7 @@ agent-kakao init
 | 提示（按顺序） | 回答 |
 |---|---|
 | 是否在自己的账号上自担风险继续？ | 只有接受时才输入 `y` |
-| 你自己的聊天的准确标题 | 按 Enter 跳过 |
+| 与自己的聊天（나와의 채팅）的准确标题 | 按 Enter 跳过 |
 | 发送、下载文件夹、没有发送设置的聊天室、按标题访问任意聊天室 | 这四个提示都输入 `n` |
 | 安全模式 | `y` |
 | 在 GitHub 上为仓库加星（如果出现） | 按 Enter 跳过 |
@@ -217,7 +217,7 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 <a name="permissions-and-defaults"></a>
 ## 权限与默认值
 
-**聊天室访问**、**发送**和 **MCP 工具**是相互独立的控制项。中间一列是新运行 `init` 并在每个权限提示处按 Enter 后得到的设置。
+**聊天室访问**、**发送**和 **MCP 工具**是相互独立的控制项。中间一列是在新配置上运行 `init` 并在每个权限提示处按 Enter 后得到的设置。
 
 | 设置 | 新 `init` 的默认值 | 上面的快速开始 |
 |---|---|---|
@@ -231,7 +231,7 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 - **聊天室访问。** 当 `read_any` 和 `send_any` 都关闭时，工具只会打开已登记的聊天。`allow-any --off` 会同时关闭这两项。`unread` 和 `status` 仍可能显示其他聊天室的名称。
 - **发送。** `add` 创建的聊天室可以发送。`--read-only` 只阻止该别名。`"send_enabled": false` 关闭所有发送。开启 `approve` 后，每次发送前都会弹窗确认。
 - **安全模式。** `on` 会阻止编辑、删除和退出聊天室等操作。如果也要阻止普通发送，请用 `agent-kakao safe-mode strict`。
-- **MCP。** `--tools read` 不包含发送工具。哪些聊天室可读由配置决定。通过 MCP，代理无法添加聊天室，也无法降低安全模式。
+- **MCP。** `--tools read` 不包含发送工具。哪些聊天室可读由配置决定。通过 MCP，代理无法添加聊天室，也无法调低安全模式级别。
 
 <details>
 <summary>完成只读设置后，如何为某一个聊天开启发送？</summary>

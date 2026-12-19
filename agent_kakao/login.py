@@ -70,8 +70,13 @@ def _prompt():
 def _piped():
     """login save --stdin: the account on the first line and the password on the second, for a script, a password
     manager or an agent. Never arguments, which other programs can list."""
-    sys.stdin.reconfigure(encoding="utf-8")  # a pipe: the console code page would garble a password that is not ASCII
-    account, _, password = sys.stdin.read().partition("\n")
+    # A pipe: the console code page would garble a password that is not ASCII. PowerShell 5 and some editors put a
+    # byte-order mark first, which would become an invisible part of the account.
+    sys.stdin.reconfigure(encoding="utf-8-sig")
+    try:
+        account, _, password = sys.stdin.read().partition("\n")
+    except UnicodeDecodeError:
+        raise KakaoError("invalid_credentials") from None
     account, password = account.strip(), password.removesuffix("\n").removesuffix("\r")
     _validate(account, password)
     return (account + "\0" + password).encode("utf-8")
@@ -118,7 +123,8 @@ def run(bridge, action, submit=False, stdin=False):
     try:
         backend = _backend()
         if action == "save":
-            backend.save(_piped() if stdin else _prompt())
+            # At a terminal the hidden prompt is used even with --stdin: typed lines would show the password.
+            backend.save(_piped() if stdin and not _interactive() else _prompt())
             return {"saved": True}
         if action == "forget":
             return {"removed": backend.forget()}

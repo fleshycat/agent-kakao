@@ -102,13 +102,22 @@ def test_fill_and_wait_run_without_a_terminal_but_save_does_not():
 
 def test_save_from_stdin_takes_two_lines_and_never_arguments():
     with room({}) as c:
-        for piped in (f"{USER}\n{PASSWORD}", f" {USER} \r\n{PASSWORD}\r\n", f"{USER}\n{PASSWORD}\n"):
+        for piped in (f"{USER}\n{PASSWORD}", f" {USER} \r\n{PASSWORD}\r\n", f"{USER}\n{PASSWORD}\n",
+                      f"\ufeff{USER}\n{PASSWORD}\n"):  # the last one as PowerShell 5 pipes it
             api = backend()
             assert command(c, api, "save", "--stdin", stdin=piped) == {"saved": True}
             api.save.assert_called_once_with(BLOB)  # the password keeps its own spaces
         api = backend()
         for piped in ("", USER, f"{USER}\n", f"\n{PASSWORD}", f"{USER}\n{PASSWORD}\nmore"):
             assert command(c, api, "save", "--stdin", stdin=piped)["code"] == "invalid_credentials"
+        with patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"account\n\xff\xfe\n"))):
+            assert code(login._piped) == "invalid_credentials", "not UTF-8"
+        with (patch.object(login, "_interactive", return_value=True), patch.object(login, "_backend", return_value=api),
+              patch.object(login, "_prompt", return_value=BLOB) as hidden, patch.object(login, "_piped") as shown):
+            assert login.run(c.b, "save", stdin=True) == {"saved": True}
+            hidden.assert_called_once()  # at a terminal the password is never typed in the open
+            assert not shown.called
+        api = backend()
         for args in [("fill", "--stdin"), ("forget", "--stdin"), ("save", "--stdin", PASSWORD)]:
             assert command(c, api, *args, stdin=f"{USER}\n{PASSWORD}")["code"] == "invalid_args"
         assert not api.mock_calls

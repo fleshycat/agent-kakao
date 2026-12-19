@@ -287,6 +287,14 @@ class _Native:
         return int(self.u.GetForegroundWindow() or 0)
 
     def pump(self, seconds):
+        try:
+            return self._pump(seconds)
+        finally:  # the callback runs inside PeekMessageW as well as DispatchMessageW, so ask on every way out
+            if getattr(self, "interrupted", False):
+                self.interrupted = False
+                raise KeyboardInterrupt
+
+    def _pump(self, seconds):
         milliseconds = max(0, math.ceil(seconds * 1000))
         result = self.u.MsgWaitForMultipleObjectsEx(0, None, milliseconds, 0x04FF, 0x0004)
         if result == 0xFFFFFFFF:
@@ -299,9 +307,6 @@ class _Native:
                 return False
             self.u.TranslateMessage(ctypes.byref(message))
             self.u.DispatchMessageW(ctypes.byref(message))
-            if getattr(self, "interrupted", False):
-                self.interrupted = False
-                raise KeyboardInterrupt
         return True
 
 

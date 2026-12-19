@@ -479,6 +479,10 @@ class Native(unittest.TestCase):
 
         native.u.DispatchMessageW = interrupted
         self.assertRaises(KeyboardInterrupt, native.pump, 0.01)
+        native.u.DispatchMessageW = dispatched.append
+        native.u.PeekMessageW = lambda *_: interrupted() or 0  # the usual way: delivered while peeking, nothing posted
+        self.assertRaises(KeyboardInterrupt, native.pump, 0.01)
+        self.assertFalse(native.interrupted)
         native.u.PeekMessageW = quit_message
         self.assertFalse(native.pump(0.01))
         native.u.MsgWaitForMultipleObjectsEx = lambda *_: 0xFFFFFFFF

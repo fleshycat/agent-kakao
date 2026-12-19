@@ -462,6 +462,7 @@ agent-kakao leave-channels [--only ONLY] [--keep KEEP] [--max MAX] [--older-than
 | Command | MCP | What it does |
 |---|---|---|
 | `init` | CLI only | interactive first-run setup |
+| `login` | CLI only | manage local KakaoTalk autofill |
 | `add` | CLI only | allow a room (exact window title); only the user should do this |
 | `remove` | CLI only | remove a room from the allowlist |
 | `allow-any` | CLI only | let any room be used by its exact title (read only unless --send) |
@@ -478,6 +479,16 @@ agent-kakao leave-channels [--only ONLY] [--keep KEEP] [--max MAX] [--older-than
 ```text
 agent-kakao init
 ```
+
+### login
+
+```text
+agent-kakao login <action> [--submit] [--stdin]
+```
+
+- `action`: save from terminal prompts (the password stays hidden), fill now, wait for a login form and fill once, or forget
+- `--submit`: with fill or wait, press Login once. Another PC may be signed out
+- `--stdin`: with save, read the account from the first line of stdin and the password from the second, instead of asking in a terminal
 
 ### add
 

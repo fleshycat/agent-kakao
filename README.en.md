@@ -154,6 +154,26 @@ agent-kakao doctor        # its accessibility check fails until the permission i
 
 On macOS, `~/Library/Python/3.x/bin` may not be on `PATH` after `pip install --user`; pipx avoids this.
 
+### Sign back in after using another computer (experimental)
+
+Save one account for this computer. A private terminal is the safest place to do it. Never put the account or password in command arguments.
+
+```bash
+agent-kakao login save          # enter or replace both values (the password stays hidden)
+agent-kakao login wait --submit # wait for the login form, fill it, press Login once and exit
+```
+
+To save without a terminal, pipe the account on one line and the password on the next to `agent-kakao login save --stdin` (for a script, a password manager or an agent). If you tell an AI agent the account so that it saves it, both values go to the AI service and stay in the conversation.
+
+For an open login form, run `agent-kakao login fill --submit` to try immediately. **Omit `--submit` to fill only** with either command. `wait` checks every five seconds while running. Stop it with Ctrl+C. `agent-kakao login forget` deletes the saved entry and leaves the current session and any filled fields alone.
+
+- Both values go into the secret data of one `agent-kakao/KakaoTalk` entry in Windows Credential Manager or macOS Keychain. Other programs with access to that user's credential store may be able to read it. Avoid shared computers.
+- The command itself keeps both values out of AI requests, MCP, configuration, logs, command output and the clipboard. The account is visible in the terminal while you save it and in the filled KakaoTalk window. Other commands never trigger autofill.
+- Keep the desktop unlocked and open KakaoTalk's account login form. Autofill requires a verified app signature and an identifiable account field and secure password field. Finish manually if your version does not expose those fields or a login button. On macOS the terminal needs Accessibility permission.
+- `save --stdin`, `fill` and `wait` run from an agent, a script or a scheduled task. So an agent that can run commands on this computer can try to sign in with the saved account, and can read the credential store directly: do not save an account where you do not trust such an agent.
+- On Windows the check reads the signature of the running KakaoTalk's file. It does not stop malware that already runs as the same user.
+- **Signing in can sign out another PC.** `submitted: true` means the command pressed Login once. Where KakaoTalk draws that button itself, as 26.10 for Windows does, it sends Enter to the password box once instead. It leaves `signed_in: null`. Check the outcome in KakaoTalk and complete any additional verification there. The command never retries a failed or uncertain press.
+
 ## Set up
 
 Add the rooms the agent may use. The title must match the chat window title exactly.

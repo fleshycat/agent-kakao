@@ -19,7 +19,7 @@ for name, spec in cli.COMMANDS.items():
     if spec[1]:
         assert re.search(rf"agent-kakao {re.escape(name)}\b", guide), f"the agent guide does not show {name}"
 
-readmes = ["README.md", "README.en.md"]
+readmes = ["README.md", "README.en.md", "README.zh-CN.md", "README.ja.md", "README.ru.md", "README.th.md"]
 install_guides = ["docs/INSTALLATION.md", "docs/INSTALLATION.en.md"]
 parser = cli.parser()
 for page in readmes:

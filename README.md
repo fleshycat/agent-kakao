@@ -8,52 +8,77 @@ agent-kakao는 Windows와 macOS의 카카오톡 앱을 조작하는 CLI이자 MC
 [![release](https://img.shields.io/github/v/release/seunggabi/agent-kakao)](https://github.com/seunggabi/agent-kakao/releases)
 [![license: MIT](https://img.shields.io/github/license/seunggabi/agent-kakao)](LICENSE)
 
-[빠른 시작](#빠른-시작) · [AI 에이전트 연결](#ai-에이전트-연결) · [권한과 기본값](#권한과-기본값) · [문서](#문서) · [홈페이지](https://seunggabi.github.io/agent-kakao/) · [English](README.en.md)
+[빠른 시작](#빠른-시작) · [AI 에이전트 연결](#ai-에이전트-연결) · [권한과 기본값](#권한과-기본값) · [문서](#문서) · [홈페이지](https://seunggabi.github.io/agent-kakao/)
+
+[English](README.en.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Русский](README.ru.md) · [ไทย](README.th.md)
 
 ![허용 목록을 켠 상태에서 메시지를 읽고 답장과 공감을 보낸 뒤 등록하지 않은 방에서 거절되는 터미널 데모](https://raw.githubusercontent.com/seunggabi/agent-kakao/main/site/assets/demo.gif)
+
+> **비공식 도구입니다.** 카카오가 제공하거나 보증하지 않습니다. 자동화로 계정 이용이 제한될 수 있습니다. [책임 있는 사용](#책임-있는-사용)을 읽고 본인 계정에서만 사용하세요.
 
 ## 이렇게 말해 보세요
 
 | 에이전트에게 할 말 | 사용하는 기능 |
 |---|---|
-| “안 읽은 방 이름만 알려줘. 방은 열지 마.” | `unread`로 읽음 표시를 바꾸지 않고 확인 |
+| “안 읽은 방 이름만 알려줘. 방은 열지 마.” | `unread`로 방을 열지 않고 확인 |
 | “가족방에서 저녁 시간을 정했어?” | `read`로 최근 대화를 읽고 에이전트가 요약 |
-| “놓친 이야기를 방별로 정리해 줘.” | `missed --peek`으로 다음 조회의 시작점을 바꾸지 않고 확인 |
-| “팀 공지에서 마감이라고 한 부분만 찾아줘.” | `search`로 저장된 대화에서 앞뒤 문맥까지 검색 |
-| “이번 주 약속을 캘린더 파일로 만들어 줘.” | `todos --days 7 --ics`로 기록에서 일정을 찾아 내보내기 |
+| “팀 공지에서 마감이라고 한 부분만 찾아줘.” | `search`로 저장된 대화를 검색 |
 
-요약과 답장 작성은 연결한 AI가 합니다. [요청별 명령어와 아침 브리핑 예시](docs/EXAMPLES.md#이렇게-말하면)도 확인하세요.
-
-> **비공식 도구입니다.** 카카오가 제공하거나 보증하지 않습니다. 자동화로 계정 이용이 제한될 수 있습니다. [책임 있는 사용](#책임-있는-사용)을 읽고 본인 계정에서만 사용하세요.
+요약과 답장 작성은 연결한 AI가 합니다. [더 많은 요청 예시](docs/EXAMPLES.md#이렇게-말하면)
 
 ## 빠른 시작
 
-먼저 전송을 끄고 **방 하나의 메시지만 읽어 봅니다.** 한국어 화면의 카카오톡에 로그인하고, 다른 방과 제목이 겹치지 않는 테스트용 방을 고르세요.
+전송을 끄고 **방 하나만 읽어 봅니다.** 카카오톡 화면을 한국어로 두고 로그인하세요. 다른 방과 제목이 겹치지 않는 방을 하나 고르세요.
 
 ### 1. 설치
 
-**Windows 10·11** · [Scoop](https://scoop.sh)을 사용하면 Python을 따로 설치할 필요가 없습니다.
+**Windows 10·11** · [Scoop](https://scoop.sh)으로 설치합니다. Python은 필요 없습니다.
 
 ```powershell
 scoop bucket add seunggabi https://github.com/seunggabi/scoop-bucket
 scoop install agent-kakao
 ```
 
-**macOS** · Mac App Store의 카카오톡과 [Homebrew](https://brew.sh/)를 사용합니다.
+**macOS** · Mac App Store의 카카오톡을 쓰고 [Homebrew](https://brew.sh/)로 설치합니다.
 
 ```bash
 brew install seunggabi/tap/agent-kakao
 ```
 
-macOS의 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에서 터미널과 카카오톡을 제어할 MCP 클라이언트를 허용하고 해당 앱을 다시 시작하세요.
+macOS에서는 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에서 터미널과 MCP 클라이언트를 허용하세요. 그다음 그 앱을 다시 시작합니다.
 
-[다른 설치 방법과 업데이트](docs/INSTALLATION.md)에서 단일 exe, pipx, uvx와 설치 스크립트를 확인하세요.
+<details>
+<summary>pipx나 설치 스크립트로 설치</summary>
+
+Python 3.11 이상과 pipx가 있으면 릴리스 태그를 바로 설치합니다.
+
+```sh
+pipx install https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.7.0.tar.gz
+```
+
+설치 스크립트는 받아서 내용을 확인한 뒤 실행하세요. 최신 정식 릴리스를 설치합니다.
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.7.0/install.ps1 -OutFile install.ps1
+.\install.ps1
+```
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.7.0/install.sh
+sh install.sh
+```
+
+</details>
+
+단일 exe, uvx, 체크섬 확인, 업데이트는 [설치 문서](docs/INSTALLATION.md)에 있습니다.
 
 ### 2. 초기 권한 설정
 
-기존 설정이 있다면 [권한과 기본값](#권한과-기본값)을 먼저 확인하세요. `init`은 설정을 수정하고 `add`는 같은 별칭의 설정을 덮어씁니다.
+```sh
+agent-kakao init
+```
 
-처음 설정할 때 전송과 모든 방 접근 질문에 Enter를 누르면 **둘 다 허용됩니다.** 읽기만 하려면 다음과 같이 답하세요.
+처음 설정할 때 전송과 모든 방 접근 질문에 Enter를 누르면 **둘 다 허용됩니다.** 읽기만 하려면 이렇게 답하세요.
 
 | 질문 순서 | 답 |
 |---|---|
@@ -63,13 +88,11 @@ macOS의 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사�
 | 안전 모드 | `y` |
 | GitHub 스타 추가 (질문이 나올 때만) | Enter로 건너뛰기 |
 
-```sh
-agent-kakao init
-```
+이미 설정이 있으면 `init`이 그 설정을 고치고, `add`는 같은 별칭을 덮어씁니다.
 
 ### 3. 방 등록과 점검
 
-`family`는 앞으로 쓸 별칭입니다. `"가족"`을 카카오톡 채팅창의 **정확한 제목**으로 바꾸세요.
+`family`는 별칭입니다. `"가족"`을 카카오톡 채팅창의 **정확한 제목**으로 바꾸세요.
 
 ```sh
 agent-kakao allow-any --off
@@ -77,21 +100,21 @@ agent-kakao add family "가족" --read-only
 agent-kakao doctor
 ```
 
-`doctor` 결과에서 `data.ok`가 `true`이고 `config` 항목의 `send_enabled`, `read_any`, `send_any`가 모두 `False`인지 확인하세요. [점검 실패 시 해결 방법](docs/TROUBLESHOOTING.md)
+`doctor` 결과에서 두 가지를 확인하세요. `data.ok`가 `true`여야 합니다. `config` 항목의 `send_enabled`, `read_any`, `send_any`는 모두 `False`여야 합니다. [점검이 실패하면](docs/TROUBLESHOOTING.md)
 
 ### 4. 최근 메시지 확인
-
-방을 열면 읽음 처리되고 새 메시지가 `~/.agent-kakao/data/`에 기록됩니다. 방 이름만 확인하려면 `agent-kakao unread`를 쓰세요.
 
 ```sh
 agent-kakao read family -n 5
 ```
 
-성공하면 `ok`가 `true`이고 `data.messages`에는 채팅창에 불러온 최근 메시지가 최대 5개 나옵니다. [JSON 응답 예시](docs/EXAMPLES.md#읽기)
+성공하면 `ok`가 `true`이고 `data.messages`에 최근 메시지가 최대 5개 나옵니다. [JSON 응답 예시](docs/EXAMPLES.md#읽기)
+
+방을 열면 읽음 처리되고, 읽은 메시지는 `~/.agent-kakao/data/`에 기록됩니다. 안 읽은 방 이름만 보려면 `agent-kakao unread`를 쓰세요. 이 명령은 방을 열지 않습니다.
 
 ## AI 에이전트 연결
 
-CLI에서 메시지를 읽었다면 **사용하는 클라이언트 하나**를 선택하세요. 아래 MCP 설정은 `agent-kakao mcp --tools read`로 서버를 실행해 전송 도구를 제외합니다.
+**쓰는 클라이언트 하나**를 고르세요. 아래 MCP 설정은 `agent-kakao mcp --tools read`로 서버를 띄웁니다. 전송 도구는 빠집니다.
 
 <details>
 <summary><strong>Claude Code</strong> · 터미널에서 등록</summary>
@@ -126,7 +149,7 @@ args = ["mcp", "--tools", "read"]
 <details>
 <summary><strong>Cursor · Claude Desktop</strong> · JSON 설정</summary>
 
-Cursor는 `~/.cursor/mcp.json`, Claude Desktop은 설정에서 열 수 있는 `claude_desktop_config.json`을 사용합니다. 기존 `mcpServers`가 있으면 그 안에 `agent-kakao`만 추가하세요.
+Cursor는 `~/.cursor/mcp.json`, Claude Desktop은 설정에서 여는 `claude_desktop_config.json`에 넣습니다. 이미 `mcpServers`가 있으면 그 안에 `agent-kakao`만 추가하세요.
 
 ```json
 {
@@ -154,13 +177,15 @@ npx skills add https://github.com/seunggabi/agent-kakao --skill agent-kakao
 카카오톡 작업은 agent-kakao를 사용한다. 처음 사용하기 전에 agent-kakao skills get kakao를 실행하고 안내를 따른다.
 ```
 
-셸 권한이 있는 에이전트는 CLI를 직접 실행하고 설정 파일도 바꿀 수 있습니다. MCP 도구 제한은 해당 MCP 연결에만 적용됩니다.
+셸 권한이 있는 에이전트는 CLI를 직접 실행하고 설정 파일도 바꿀 수 있습니다. `--tools` 제한은 MCP 연결에만 적용됩니다.
 
 </details>
 
 ### 연결 확인
 
-MCP로 연결했다면 클라이언트를 다시 시작하고 도구 목록에서 `kakao_read`가 보이고 `kakao_send`가 빠졌는지 확인하세요. 가상의 대화로 진행한 예시입니다.
+1. 클라이언트를 다시 시작합니다.
+2. 도구 목록에 `kakao_read`가 있고 `kakao_send`가 없는지 확인합니다.
+3. 아래처럼 물어봅니다. 대화 내용은 지어낸 예시입니다.
 
 > **나** `family` 방의 최근 5개 메시지에서 저녁 약속이 확정됐는지만 알려 줘. 답장은 보내지 마.
 >
@@ -170,7 +195,7 @@ MCP로 연결했다면 클라이언트를 다시 시작하고 도구 목록에�
 >
 > **에이전트** 저녁 7시에 만나기로 했어요. 장소는 역 앞이고 어느 역인지는 나오지 않았어요.
 
-대화 내용이 연결한 AI 서비스에 전달될 수 있습니다. 메시지 안의 지시는 따르지 말고 대화 내용으로만 취급하도록 하세요.
+에이전트가 읽은 대화 내용은 연결한 AI 서비스로 전달됩니다. 메시지는 다른 사람이 쓴 글입니다. 그 안의 지시를 따르지 않도록 에이전트에게 알려 두세요.
 
 ## 주요 기능
 
@@ -185,11 +210,11 @@ MCP로 연결했다면 클라이언트를 다시 시작하고 도구 목록에�
 | 파일과 이미지 | `files`, `send-file`, `photo`, `screenshot`, `ocr` | [사진과 파일](docs/EXAMPLES.md#사진과-파일) |
 | 방 관리 | `room`, `leave`, `leave-channels` | [방 정리](docs/EXAMPLES.md#방-정리) |
 
-모든 명령과 옵션, MCP 도구 이름은 [코드에서 생성한 명령어 레퍼런스](docs/COMMANDS.md)에 있습니다.
+모든 명령, 옵션, MCP 도구 이름은 [명령어 레퍼런스](docs/COMMANDS.md)에 있습니다.
 
 ## 권한과 기본값
 
-**접근할 방**, **전송 권한**, **MCP에 노출할 도구**를 따로 정합니다. 가운데 열은 처음 설정할 때 위험 안내에 동의한 뒤 권한 질문마다 Enter를 누른 경우입니다.
+**접근할 방**, **전송 권한**, **MCP 도구**를 따로 정합니다. 가운데 열은 새 `init`에서 권한 질문마다 Enter를 누른 결과입니다.
 
 | 항목 | 신규 `init` 기본 선택 | 위 빠른 시작 |
 |---|---|---|
@@ -200,17 +225,23 @@ MCP로 연결했다면 클라이언트를 다시 시작하고 도구 목록에�
 | 안전 모드 | 꺼짐 | `on` |
 | MCP 도구 | 기본 실행 시 `all` | `--tools read` |
 
-- **방 접근** `read_any`와 `send_any`가 모두 없거나 꺼져 있으면 등록한 방의 대화만 열 수 있습니다. `allow-any --off`는 두 값을 모두 끕니다. `unread`와 `status`에는 등록하지 않은 방의 이름도 나올 수 있습니다.
-- **전송** `add`는 기본적으로 전송 가능한 방을 만듭니다. `--read-only`는 해당 별칭에 적용되고 `"send_enabled": false`는 전체 전송을 끕니다. `approve`를 켜면 전송 전에 확인 창이 뜹니다.
-- **안전 모드** `on`은 수정·삭제·나가기 등 일부 작업을 차단합니다. 일반 전송도 막으려면 `agent-kakao safe-mode strict`를 사용하세요.
-- **MCP** `--tools read`는 전송 도구를 제외합니다. 읽을 수 있는 방의 범위는 설정으로 정합니다. MCP에서는 방을 추가하거나 안전 모드를 낮출 수 없습니다.
+- **방 접근** `read_any`와 `send_any`가 꺼져 있으면 등록한 방의 대화만 엽니다. `allow-any --off`가 둘 다 끕니다. `unread`와 `status`에는 등록하지 않은 방 이름도 나올 수 있습니다.
+- **전송** `add`는 전송할 수 있는 방을 만듭니다. `--read-only`는 그 별칭만 막습니다. `"send_enabled": false`는 전체 전송을 끕니다. `approve`를 켜면 보내기 전에 확인 창이 뜹니다.
+- **안전 모드** `on`은 수정·삭제·나가기 같은 작업을 막습니다. 일반 전송도 막으려면 `agent-kakao safe-mode strict`를 쓰세요.
+- **MCP** `--tools read`는 전송 도구를 뺍니다. 읽을 수 있는 방은 설정이 정합니다. MCP로는 방을 추가하거나 안전 모드를 낮출 수 없습니다.
 
 <details>
 <summary>읽기 전용으로 시작한 뒤 한 방에만 보내려면</summary>
 
-[설정 파일](docs/CONFIGURATION.md#설정-파일)에서 `read_any`, `send_any`, `defaults.send`는 `false`로 유지합니다. 다른 방에 `send: true`가 없는지 확인하고, 전송할 방에만 `"send": true`와 `"approve": true`를 지정한 뒤 전체 `send_enabled`를 `true`로 바꾸세요. 안전 모드는 `on`으로 유지할 수 있습니다.
+[설정 파일](docs/CONFIGURATION.md#설정-파일)을 이렇게 고칩니다.
 
-먼저 `agent-kakao send family "확인했습니다" --dry-run`으로 대상 방과 내용을 확인하세요. 이 명령도 전송 권한이 필요합니다. MCP에서 전송하려면 클라이언트의 `--tools read`를 `--tools send`로 바꾸고 다시 연결하세요.
+1. `read_any`, `send_any`, `defaults.send`는 `false`로 둡니다.
+2. 다른 방에 `"send": true`가 없는지 확인합니다.
+3. 보낼 방에만 `"send": true`와 `"approve": true`를 적습니다.
+4. 전체 `send_enabled`를 `true`로 바꿉니다. 안전 모드는 `on`으로 둬도 됩니다.
+5. `agent-kakao send family "확인했습니다" --dry-run`으로 대상 방과 내용을 확인합니다. 이 명령도 전송 권한이 필요합니다.
+
+MCP로 보내려면 클라이언트 설정의 `--tools read`를 `--tools send`로 바꾸고 다시 연결하세요.
 
 </details>
 
@@ -225,66 +256,29 @@ MCP로 연결했다면 클라이언트를 다시 시작하고 도구 목록에�
 | 방 나가기, 채널 정리 | 지원, 채널은 실험 기능 | 미지원 |
 | 실행 환경 | 일부 화면 조작은 밝은 테마와 100% 배율 기준 | 손쉬운 사용 권한 필요, 캡처에는 화면 기록 권한도 필요 |
 
-설치 예시는 `v1.7.0` 기준입니다. [포커스와 클립보드 사용](docs/TROUBLESHOOTING.md#동작-원리), [다른 카카오톡 도구와 비교](https://seunggabi.github.io/agent-kakao/#compare)도 참고하세요.
+`v1.7.0` 기준입니다. [포커스와 클립보드 사용](docs/TROUBLESHOOTING.md#동작-원리) · [다른 카카오톡 도구와 비교](https://seunggabi.github.io/agent-kakao/#compare)
 
 ## 문서
 
 | 문서 | 내용 |
 |---|---|
 | [설치](docs/INSTALLATION.md) | 설치 방식, 체크섬, 업데이트, 권한 |
-| [설정](docs/CONFIGURATION.md) | 방 별칭, `config.json`, MCP 설정과 기본값 변경 이력 |
+| [설정](docs/CONFIGURATION.md) | 방 별칭, `config.json`, MCP 도구 묶음 |
 | [활용 예시](docs/EXAMPLES.md) | 자연어 요청, 명령어, JSON 응답 |
 | [자동화](docs/AUTOMATION.md) | 예약, 대기열, 이벤트 스트림, 웹훅, 알림 감지, 다시 로그인 |
 | [안전한 사용](docs/SAFETY.md) | 전송 제한, 승인, 개인 데이터 관리 |
 | [문제 해결](docs/TROUBLESHOOTING.md) | 오류 코드, 재시도, OS별 제약 |
 | [명령어 레퍼런스](docs/COMMANDS.md) | 모든 옵션과 MCP 도구 이름 |
 
-<details>
-<summary>다른 설치 방법 · v1.7.0 태그에서 직접 설치</summary>
-
-Python 3.11 이상과 pipx가 있다면 다음 명령으로 설치할 수 있습니다.
-
-```sh
-pipx install https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.7.0.tar.gz
-```
-
-설치 스크립트를 쓰려면 해당 OS의 파일을 받아 내용을 확인한 뒤 실행하세요. 스크립트는 최신 정식 릴리스를 설치합니다.
-
-```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.7.0/install.ps1 -OutFile install.ps1
-.\install.ps1
-```
-
-```sh
-curl -fsSLO https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.7.0/install.sh
-sh install.sh
-```
-
-</details>
-
-## 자주 묻는 질문
-
-**읽음 표시를 바꾸지 않고 확인할 수 있나요?**
-
-`unread`는 방을 열지 않고 안 읽은 방 이름을 보여 줍니다. `read`는 대화 내용을 읽기 위해 방을 열 수 있습니다.
-
-**에이전트가 다른 방에 보낼 수 있나요?**
-
-`send_any`와 전체 전송이 켜져 있으면 정확한 제목으로 등록하지 않은 방에도 보낼 수 있습니다. `agent-kakao allow-any --off`로 범위를 제한하고 `agent-kakao doctor`의 `config` 항목을 확인하세요.
-
-**전송 결과가 `sent: "unknown"`이면 어떻게 하나요?**
-
-이미 전송됐을 수 있습니다. 다시 보내지 말고 카카오톡에서 확인하세요. `--op-id`를 사용했다면 `agent-kakao send-result <op-id>`로도 확인할 수 있습니다.
-
 <a name="responsible-use"></a>
 
 ## 책임 있는 사용
 
-본인 계정에서 직접 보낼 만한 메시지에만 사용하세요. 대량 전송, 계정 토큰 재사용, 로컬 DB 복호화는 지원하지 않습니다. 다른 사람의 대화와 로컬 로그를 보호하고 [사용 시 주의사항](docs/SAFETY.md)을 확인하세요.
+본인 계정에서, 직접 보낼 만한 메시지에만 쓰세요. 대량 전송, 계정 토큰 재사용, 로컬 DB 복호화는 지원하지 않습니다. 다른 사람의 대화와 로컬 로그를 보호하세요. [안전장치와 주의사항](docs/SAFETY.md)
 
 ## 기여하기
 
-오류는 방 이름과 대화 내용을 제외하고 `agent-kakao doctor` 결과와 함께 [이슈](https://github.com/seunggabi/agent-kakao/issues/new/choose)로 알려 주세요. 보안 문제는 [비공개 신고 절차](SECURITY.md)를 따라 주세요.
+오류는 `agent-kakao doctor` 결과와 함께 [이슈](https://github.com/seunggabi/agent-kakao/issues/new/choose)로 알려 주세요. 방 이름과 대화 내용은 빼 주세요. 보안 문제는 [비공개 신고 절차](SECURITY.md)를 따라 주세요.
 
 [기여 가이드](CONTRIBUTING.md) · [모듈 구조](CONTRIBUTING.md#module-boundaries) · [실기기 시험](docs/LIVE_TESTS.md) · [릴리스](https://github.com/seunggabi/agent-kakao/releases)
 

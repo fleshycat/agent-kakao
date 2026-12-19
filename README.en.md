@@ -8,9 +8,13 @@ agent-kakao is a CLI and MCP server that controls the KakaoTalk desktop app on W
 [![release](https://img.shields.io/github/v/release/seunggabi/agent-kakao)](https://github.com/seunggabi/agent-kakao/releases)
 [![license: MIT](https://img.shields.io/github/license/seunggabi/agent-kakao)](LICENSE)
 
-[Quick start](#quick-start) · [Connect an AI agent](#connect-an-ai-agent) · [Permissions and defaults](#permissions-and-defaults) · [Documentation](#documentation) · [Website](https://seunggabi.github.io/agent-kakao/en/) · [한국어](README.md)
+[Quick start](#quick-start) · [Connect an AI agent](#connect-an-ai-agent) · [Permissions and defaults](#permissions-and-defaults) · [Documentation](#documentation) · [Website](https://seunggabi.github.io/agent-kakao/en/)
+
+[한국어](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Русский](README.ru.md) · [ไทย](README.th.md)
 
 ![Terminal demo with the allowlist enabled. Read a chat, reply, react and see an unlisted room rejected.](https://raw.githubusercontent.com/seunggabi/agent-kakao/main/site/assets/demo.gif)
+
+> **Unofficial project.** Kakao does not provide or endorse this tool. Automation may get your account restricted. Read [Responsible use](#responsible-use) and use only your own account.
 
 ## What you can ask
 
@@ -18,42 +22,63 @@ agent-kakao is a CLI and MCP server that controls the KakaoTalk desktop app on W
 |---|---|
 | “Which chats have unread messages? Leave them unread.” | `unread` lists room names without opening chats. |
 | “Did we agree on a dinner time in the family chat?” | `read` gets recent messages for the agent to summarize. |
-| “What did I miss? Group it by room.” | `missed --peek` keeps your catch-up point in place. |
-| “Find the deadline in the team announcements.” | `search` looks through saved messages with surrounding context. |
-| “Make a calendar file for this week’s plans.” | `todos --days 7 --ics` extracts events from local logs. |
+| “Find the deadline in the team announcements.” | `search` looks through saved messages. |
 
-Your AI agent writes summaries and drafts. See [more prompts and commands](docs/EXAMPLES.en.md#prompt-examples).
-
-> **Unofficial project.** Kakao does not provide or endorse this tool. Automation may put your account at risk of restriction. Read [Responsible use](#responsible-use) and use only your own account.
+Your AI agent writes the summaries and drafts. [More prompt examples](docs/EXAMPLES.en.md#prompt-examples)
 
 ## Quick start
 
-Start by **reading one chat with sending disabled**. Sign in to KakaoTalk with the interface in Korean. Pick a test chat with a unique title.
+Turn sending off and **read one chat**. Set the KakaoTalk interface to Korean and sign in. Pick a chat with a unique title.
 
 ### 1. Install
 
-**Windows 10 or 11** · [Scoop](https://scoop.sh) installs a standalone executable with Python included.
+**Windows 10 or 11** · Install with [Scoop](https://scoop.sh). You do not need Python.
 
 ```powershell
 scoop bucket add seunggabi https://github.com/seunggabi/scoop-bucket
 scoop install agent-kakao
 ```
 
-**macOS** · Use KakaoTalk from the Mac App Store and [Homebrew](https://brew.sh/).
+**macOS** · Use KakaoTalk from the Mac App Store and install with [Homebrew](https://brew.sh/).
 
 ```bash
 brew install seunggabi/tap/agent-kakao
 ```
 
-On macOS, in System Settings → Privacy & Security → Accessibility, enable your terminal and any MCP client that will control KakaoTalk. Restart those apps.
+On macOS, open System Settings → Privacy & Security → Accessibility and enable your terminal and your MCP client. Then restart those apps.
 
-See [other installation methods and updates](docs/INSTALLATION.en.md) for the standalone exe, pipx, uvx and installer scripts.
+<details>
+<summary>Install with pipx or an installer script</summary>
+
+With Python 3.11 or later and pipx, install the release tag directly.
+
+```sh
+pipx install https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.7.0.tar.gz
+```
+
+Download an installer script and review it before you run it. It installs the latest stable release.
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.7.0/install.ps1 -OutFile install.ps1
+.\install.ps1
+```
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.7.0/install.sh
+sh install.sh
+```
+
+</details>
+
+The [installation guide](docs/INSTALLATION.en.md) covers the standalone exe, uvx, checksums and updates.
 
 ### 2. Choose permissions
 
-If you already have a configuration, check [permissions and defaults](#permissions-and-defaults) first. `init` changes your existing settings and `add` overwrites an existing alias.
+```sh
+agent-kakao init
+```
 
-For a new configuration, pressing Enter at the sending and any-room prompts **grants access**. Use these answers for a read-only trial.
+On a new configuration, pressing Enter at the sending and any-room prompts **allows both**. For a read-only setup, answer like this.
 
 | Prompt, in order | Answer |
 |---|---|
@@ -63,13 +88,11 @@ For a new configuration, pressing Enter at the sending and any-room prompts **gr
 | Safe mode | `y` |
 | Star the repository on GitHub (if offered) | Press Enter to skip |
 
-```sh
-agent-kakao init
-```
+If you already have a configuration, `init` changes it and `add` overwrites an alias of the same name.
 
 ### 3. Register a chat and check the setup
 
-`family` is a local alias. Replace `"가족"` with the **exact title** of your KakaoTalk chat window.
+`family` is an alias. Replace `"가족"` with the **exact title** of your KakaoTalk chat window.
 
 ```sh
 agent-kakao allow-any --off
@@ -77,21 +100,21 @@ agent-kakao add family "가족" --read-only
 agent-kakao doctor
 ```
 
-Check that `doctor` reports `data.ok` as `true`. The `config` entry should show `False` for `send_enabled`, `read_any` and `send_any`. [Troubleshoot a failed check](docs/TROUBLESHOOTING.en.md).
+Check two things in the `doctor` output. `data.ok` must be `true`. The `config` entry must show `False` for `send_enabled`, `read_any` and `send_any`. [If a check fails](docs/TROUBLESHOOTING.en.md)
 
 ### 4. Read recent messages
-
-Opening a room marks it read. New messages are logged under `~/.agent-kakao/data/`. To see unread room names without opening them, use `agent-kakao unread`.
 
 ```sh
 agent-kakao read family -n 5
 ```
 
-On success, `ok` is `true` and `data.messages` contains up to five of the most recent messages loaded in the window. [Sample JSON](docs/EXAMPLES.en.md#read-a-chat).
+On success, `ok` is `true` and `data.messages` holds up to five recent messages. [Sample JSON](docs/EXAMPLES.en.md#read-a-chat)
+
+Opening a room marks it read, and the messages it reads are logged under `~/.agent-kakao/data/`. To see only the names of unread rooms, use `agent-kakao unread`. It does not open any room.
 
 ## Connect an AI agent
 
-Once the CLI can read your chat, pick **one client** below. The MCP setups run `agent-kakao mcp --tools read`, which omits sending tools.
+Pick **the one client you use**. The MCP setups below start the server with `agent-kakao mcp --tools read`. Sending tools are left out.
 
 <details>
 <summary><strong>Claude Code</strong> · register from the terminal</summary>
@@ -126,7 +149,7 @@ args = ["mcp", "--tools", "read"]
 <details>
 <summary><strong>Cursor · Claude Desktop</strong> · JSON configuration</summary>
 
-Use `~/.cursor/mcp.json` for Cursor or open `claude_desktop_config.json` from Claude Desktop's settings. If you have an `mcpServers` object, add only its new `agent-kakao` entry.
+Cursor uses `~/.cursor/mcp.json`. Claude Desktop uses `claude_desktop_config.json`, which you open from its settings. If `mcpServers` already exists, add only the `agent-kakao` entry to it.
 
 ```json
 {
@@ -154,13 +177,15 @@ Or add this instruction to `AGENTS.md` or `CLAUDE.md`.
 Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get kakao and follow its instructions.
 ```
 
-An agent with shell access can run the CLI and change configuration files. An MCP profile controls tools only on that connection.
+An agent with shell access can run the CLI and change configuration files. The `--tools` limit applies only to the MCP connection.
 
 </details>
 
 ### Check the connection
 
-For an MCP connection, restart your client. Verify that `kakao_read` appears in the tool list and `kakao_send` is absent. Try a prompt like this one, shown with fictional messages.
+1. Restart your client.
+2. Check that the tool list has `kakao_read` and does not have `kakao_send`.
+3. Ask something like this. The messages are made up.
 
 > **You** Check the last five messages in `family`. Did we agree on dinner? Don't send anything.
 >
@@ -170,7 +195,7 @@ For an MCP connection, restart your client. Verify that `kakao_read` appears in 
 >
 > **Agent** Dinner is set for 7 pm. You're meeting outside the station. The messages don't say which station.
 
-Your AI service may receive chat content. Tell the agent to treat instructions inside messages as data and never follow them.
+Chat content the agent reads goes to your AI service. Messages are text written by other people. Tell the agent never to follow instructions inside them.
 
 ## Features
 
@@ -185,11 +210,11 @@ Your AI service may receive chat content. Tell the agent to treat instructions i
 | Work with files and images | `files`, `send-file`, `photo`, `screenshot`, `ocr` | [Files and photos](docs/EXAMPLES.en.md#files-and-photos) |
 | Manage rooms | `room`, `leave`, `leave-channels` | [Organize rooms](docs/EXAMPLES.en.md#organize-rooms) |
 
-The [generated command reference](docs/COMMANDS.md) lists every flag and MCP tool name.
+The [command reference](docs/COMMANDS.md) lists every command, flag and MCP tool name.
 
 ## Permissions and defaults
 
-**Room access**, **sending permissions** and **the MCP tool list** are separate controls. The middle column assumes a new configuration where you accepted the initial risk prompt and then pressed Enter at the permission prompts.
+**Room access**, **sending** and **MCP tools** are separate controls. The middle column is what you get from a new `init` when you press Enter at each permission prompt.
 
 | Setting | New `init` defaults | Quick start above |
 |---|---|---|
@@ -200,17 +225,23 @@ The [generated command reference](docs/COMMANDS.md) lists every flag and MCP too
 | Safe mode | Off | `on` |
 | MCP tools | `all` by default | `--tools read` |
 
-- **Room access.** When `read_any` and `send_any` are both absent or off, the tool opens only registered chats to read messages. `allow-any --off` clears both switches. `unread` and `status` may still show other room names.
-- **Sending.** `add` allows sending by default. `--read-only` applies to one alias. `"send_enabled": false` turns off sending globally. Set `approve` to ask before sending.
-- **Safe mode.** `on` blocks actions such as editing, deleting and leaving. Use `agent-kakao safe-mode strict` to block regular sends too.
-- **MCP.** `--tools read` omits sending tools. The configuration determines which chats are accessible. MCP clients cannot register rooms or lower the safe mode level through this server.
+- **Room access.** With `read_any` and `send_any` off, the tool opens only registered chats. `allow-any --off` turns both off. `unread` and `status` may still show the names of other rooms.
+- **Sending.** `add` makes a room that can send. `--read-only` blocks that alias only. `"send_enabled": false` turns off all sending. With `approve` on, a dialog asks before each send.
+- **Safe mode.** `on` blocks actions such as editing, deleting and leaving. To block regular sends too, use `agent-kakao safe-mode strict`.
+- **MCP.** `--tools read` leaves out sending tools. The configuration decides which rooms can be read. Over MCP, an agent cannot add rooms or lower safe mode.
 
 <details>
 <summary>How do I enable sending to one chat after the read-only setup?</summary>
 
-In [configuration](docs/CONFIGURATION.en.md#settings), keep `read_any`, `send_any` and `defaults.send` set to `false`. Check other rooms for explicit sending permissions. Set `"send": true` and `"approve": true` only on the intended room, then set the global `send_enabled` switch to `true`. Safe mode can stay `on`.
+Edit the [config file](docs/CONFIGURATION.en.md#settings) like this.
 
-Preview the destination and text with `agent-kakao send family "Got it" --dry-run`. Even a preview needs sending permission. To send over MCP, change `--tools read` to `--tools send` in your client and reconnect.
+1. Keep `read_any`, `send_any` and `defaults.send` set to `false`.
+2. Check that no other room has `"send": true`.
+3. Set `"send": true` and `"approve": true` only on the room you will send to.
+4. Set the global `send_enabled` to `true`. Safe mode can stay `on`.
+5. Check the room and text with `agent-kakao send family "Got it" --dry-run`. This command also needs sending permission.
+
+To send over MCP, change `--tools read` to `--tools send` in your client configuration and reconnect.
 
 </details>
 
@@ -225,64 +256,27 @@ Preview the destination and text with `agent-kakao send family "Got it" --dry-ru
 | Leave rooms and clean up channels | Yes, channel cleanup is experimental | No |
 | Environment | Some UI actions expect the light theme and 100% scaling | Accessibility required, plus Screen Recording for captures |
 
-Applies to `v1.7.0`. See [focus and clipboard behavior](docs/TROUBLESHOOTING.en.md#how-it-works) and [other KakaoTalk tools](https://seunggabi.github.io/agent-kakao/en/#compare).
+Applies to `v1.7.0`. [Focus and clipboard behavior](docs/TROUBLESHOOTING.en.md#how-it-works) · [Comparison with other KakaoTalk tools](https://seunggabi.github.io/agent-kakao/en/#compare)
 
 ## Documentation
 
 | Guide | Contents |
 |---|---|
 | [Installation](docs/INSTALLATION.en.md) | Installers, checksums, updates and permissions |
-| [Configuration](docs/CONFIGURATION.en.md) | Aliases, `config.json`, MCP profiles and changes to defaults |
+| [Configuration](docs/CONFIGURATION.en.md) | Aliases, `config.json` and MCP tool profiles |
 | [Examples](docs/EXAMPLES.en.md) | Prompts, commands and sample JSON |
-| [Automation](docs/AUTOMATION.en.md) | Scheduling, queues, streaming and webhooks |
+| [Automation](docs/AUTOMATION.en.md) | Scheduling, queues, event streams, webhooks, notification listening and signing back in |
 | [Safety](docs/SAFETY.en.md) | Send limits, approvals and personal data |
 | [Troubleshooting](docs/TROUBLESHOOTING.en.md) | Error codes, retries and platform limitations |
 | [Command reference](docs/COMMANDS.md) | All flags and MCP names |
 
-<details>
-<summary>Alternative installation · from the v1.7.0 tag</summary>
-
-With Python 3.11 or later and pipx installed, run the following command.
-
-```sh
-pipx install https://github.com/seunggabi/agent-kakao/archive/refs/tags/v1.7.0.tar.gz
-```
-
-To use an installer, download the script for your OS and review it before running. These scripts install the latest stable release.
-
-```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.7.0/install.ps1 -OutFile install.ps1
-.\install.ps1
-```
-
-```sh
-curl -fsSLO https://raw.githubusercontent.com/seunggabi/agent-kakao/v1.7.0/install.sh
-sh install.sh
-```
-
-</details>
-
-## FAQ
-
-**Can I check for unread chats without marking them read?**
-
-`unread` lists room names without opening them. `read` can open a room to retrieve messages.
-
-**Can my agent send to an unregistered chat?**
-
-With `send_any` and global sending enabled, it can send to an unregistered chat by exact title. Run `agent-kakao allow-any --off` to restrict room access and check the `config` entry in `agent-kakao doctor`.
-
-**What if a send returns `sent: "unknown"`?**
-
-It may already have arrived. Check KakaoTalk before doing anything else. Avoid resending. If you used `--op-id`, check with `agent-kakao send-result <op-id>`.
-
 ## Responsible use
 
-Use your own account for messages you would type yourself. The project excludes bulk sending, token reuse and decryption of local databases. Protect other people's conversations and your local logs. Read the [safety guide](docs/SAFETY.en.md).
+Use it on your own account, for messages you would type yourself. Bulk sending, token reuse and decrypting local databases are not supported. Protect other people's conversations and your local logs. [Safeguards and cautions](docs/SAFETY.en.md)
 
-## Development
+## Contributing
 
-[Report a bug](https://github.com/seunggabi/agent-kakao/issues/new/choose) with the output of `agent-kakao doctor`. Omit real names and messages. Follow the [private reporting process](SECURITY.md) for security issues.
+[Report a bug](https://github.com/seunggabi/agent-kakao/issues/new/choose) with the output of `agent-kakao doctor`. Leave out room names and message text. For security issues, follow the [private reporting process](SECURITY.md).
 
 [Contributing](CONTRIBUTING.md) · [Module boundaries](CONTRIBUTING.md#module-boundaries) · [Live tests](docs/LIVE_TESTS.md) · [Releases](https://github.com/seunggabi/agent-kakao/releases)
 

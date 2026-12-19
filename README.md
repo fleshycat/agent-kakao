@@ -74,6 +74,8 @@ sh install.sh
 
 ### 2. 초기 권한 설정
 
+이미 설정이 있으면 [권한과 기본값](#권한과-기본값)을 먼저 확인하세요. `init`이 그 설정을 고치고, `add`는 같은 별칭을 덮어씁니다.
+
 ```sh
 agent-kakao init
 ```
@@ -88,11 +90,11 @@ agent-kakao init
 | 안전 모드 | `y` |
 | GitHub 스타 추가 (질문이 나올 때만) | Enter로 건너뛰기 |
 
-이미 설정이 있으면 `init`이 그 설정을 고치고, `add`는 같은 별칭을 덮어씁니다.
-
 ### 3. 방 등록과 점검
 
 `family`는 별칭입니다. `"가족"`을 카카오톡 채팅창의 **정확한 제목**으로 바꾸세요.
+
+`init`에서 `n`이라고 답해도 이미 켜진 `read_any`는 꺼지지 않으므로 `allow-any --off`를 실행합니다.
 
 ```sh
 agent-kakao allow-any --off
@@ -100,7 +102,7 @@ agent-kakao add family "가족" --read-only
 agent-kakao doctor
 ```
 
-`doctor` 결과에서 두 가지를 확인하세요. `data.ok`가 `true`여야 합니다. `config` 항목의 `send_enabled`, `read_any`, `send_any`는 모두 `False`여야 합니다. [점검이 실패하면](docs/TROUBLESHOOTING.md)
+`doctor` 결과에서 두 가지를 확인하세요. `data.ok`가 `true`여야 합니다. `data.checks`의 `config` 항목 `detail`에 `send_enabled=False`, `read_any=False`, `send_any=False`가 보여야 합니다. [점검이 실패하면](docs/TROUBLESHOOTING.md)
 
 ### 4. 최근 메시지 확인
 
@@ -183,9 +185,10 @@ npx skills add https://github.com/seunggabi/agent-kakao --skill agent-kakao
 
 ### 연결 확인
 
-1. 클라이언트를 다시 시작합니다.
-2. 도구 목록에 `kakao_read`가 있고 `kakao_send`가 없는지 확인합니다.
-3. 아래처럼 물어봅니다. 대화 내용은 지어낸 예시입니다.
+1. macOS에서는 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에 이 MCP 클라이언트가 허용돼 있는지 확인합니다. 없으면 `kakao_read`가 `no_accessibility`로 실패합니다.
+2. 클라이언트를 다시 시작합니다.
+3. 도구 목록에 `kakao_read`가 있고 `kakao_send`가 없는지 확인합니다.
+4. 아래처럼 물어봅니다. 대화 내용은 지어낸 예시입니다.
 
 > **나** `family` 방의 최근 5개 메시지에서 저녁 약속이 확정됐는지만 알려 줘. 답장은 보내지 마.
 >
@@ -205,10 +208,12 @@ npx skills add https://github.com/seunggabi/agent-kakao --skill agent-kakao
 | 놓친 대화와 일정 | `unread`, `recent`, `missed`, `digest`, `todos` | [따라잡기](docs/EXAMPLES.md#따라잡기와-요약) |
 | 저장된 기록 활용 | `search`, `stats`, `style`, `export` | [검색과 로그](docs/EXAMPLES.md#검색과-로그) |
 | 메시지 전송과 관리 | `send`, `reply`, `react`, `edit`, `unsend` | [전송 전 확인](docs/EXAMPLES.md#전송-전-확인) |
-| 예약 및 자동화 | `schedule`, `watch`, `autoreply`, `listen` | [예약, 웹훅, 자동 답장, 알림 감지](docs/AUTOMATION.md) |
-| 다시 로그인 (실험 기능) | `login` | [저장한 본인 계정으로 로그인](docs/AUTOMATION.md#다른-pc에서-로그인한-뒤-이-컴퓨터에서-다시-로그인하기-실험-기능) |
+| 예약 및 자동화 | `schedule`, `watch`, `autoreply`, `listen`(다음 릴리스) | [예약, 웹훅, 자동 답장, 알림 감지](docs/AUTOMATION.md) |
+| 다시 로그인 (실험 기능, 다음 릴리스) | `login` | [저장한 본인 계정으로 로그인](docs/AUTOMATION.md#다른-pc에서-로그인한-뒤-이-컴퓨터에서-다시-로그인하기-실험-기능) |
 | 파일과 이미지 | `files`, `send-file`, `photo`, `screenshot`, `ocr` | [사진과 파일](docs/EXAMPLES.md#사진과-파일) |
 | 방 관리 | `room`, `leave`, `leave-channels` | [방 정리](docs/EXAMPLES.md#방-정리) |
+
+`listen`과 `login`은 다음 릴리스에 포함되며, 지금은 소스에서 설치해야 합니다([개발 환경 설정](CONTRIBUTING.md#development-setup)).
 
 모든 명령, 옵션, MCP 도구 이름은 [명령어 레퍼런스](docs/COMMANDS.md)에 있습니다.
 
@@ -265,7 +270,7 @@ MCP로 보내려면 클라이언트 설정의 `--tools read`를 `--tools send`�
 | [설치](docs/INSTALLATION.md) | 설치 방식, 체크섬, 업데이트, 권한 |
 | [설정](docs/CONFIGURATION.md) | 방 별칭, `config.json`, MCP 도구 묶음 |
 | [활용 예시](docs/EXAMPLES.md) | 자연어 요청, 명령어, JSON 응답 |
-| [자동화](docs/AUTOMATION.md) | 예약, 대기열, 이벤트 스트림, 웹훅, 알림 감지, 다시 로그인 |
+| [자동화](docs/AUTOMATION.md) | 예약, 대기열, 이벤트 스트림, 웹훅, 알림 감지, 다시 로그인(이 두 가지는 다음 릴리스) |
 | [안전한 사용](docs/SAFETY.md) | 전송 제한, 승인, 개인 데이터 관리 |
 | [문제 해결](docs/TROUBLESHOOTING.md) | 오류 코드, 재시도, OS별 제약 |
 | [명령어 레퍼런스](docs/COMMANDS.md) | 모든 옵션과 MCP 도구 이름 |

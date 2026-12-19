@@ -75,6 +75,8 @@ sh install.sh
 
 ### 2. Выбор разрешений
 
+Если конфигурация уже есть, сначала посмотрите раздел [Разрешения и значения по умолчанию](#permissions-and-defaults). `init` изменяет её, а `add` перезаписывает алиас с тем же именем.
+
 ```sh
 agent-kakao init
 ```
@@ -89,11 +91,11 @@ agent-kakao init
 | Безопасный режим | `y` |
 | Поставить звезду репозиторию на GitHub (если предложат) | Нажмите Enter, чтобы пропустить |
 
-Если конфигурация уже есть, `init` изменяет её, а `add` перезаписывает алиас с тем же именем.
-
 ### 3. Регистрация чата и проверка настройки
 
 `family` — это алиас. Замените `"가족"` на **точное название** окна чата в KakaoTalk.
+
+Команда `allow-any --off` нужна потому, что ответ `n` в `init` не выключает уже включённый `read_any`.
 
 ```sh
 agent-kakao allow-any --off
@@ -101,7 +103,7 @@ agent-kakao add family "가족" --read-only
 agent-kakao doctor
 ```
 
-В выводе `doctor` проверьте две вещи. `data.ok` должно быть `true`. В записи `config` для `send_enabled`, `read_any` и `send_any` должно быть `False`. [Если проверка не прошла](docs/TROUBLESHOOTING.en.md)
+В выводе `doctor` проверьте две вещи. `data.ok` должно быть `true`. В `data.checks` поле `detail` проверки `config` должно показывать `send_enabled=False`, `read_any=False` и `send_any=False`. [Если проверка не прошла](docs/TROUBLESHOOTING.en.md)
 
 ### 4. Чтение последних сообщений
 
@@ -185,9 +187,10 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 
 ### Проверка подключения
 
-1. Перезапустите клиент.
-2. Убедитесь, что в списке инструментов есть `kakao_read` и нет `kakao_send`.
-3. Задайте вопрос, например такой. Сообщения в примере вымышленные.
+1. В macOS убедитесь, что этому MCP-клиенту разрешён доступ в «Системные настройки» → «Конфиденциальность и безопасность» → «Универсальный доступ». Иначе `kakao_read` завершится ошибкой `no_accessibility`.
+2. Перезапустите клиент.
+3. Убедитесь, что в списке инструментов есть `kakao_read` и нет `kakao_send`.
+4. Задайте вопрос, например такой. Сообщения в примере вымышленные.
 
 > **Вы** Проверь последние пять сообщений в `family`. Мы договорились насчёт ужина? Ничего не отправляй.
 >
@@ -207,10 +210,12 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 | Наверстать пропущенное и найти планы | `unread`, `recent`, `missed`, `digest`, `todos` | [Как наверстать пропущенное](docs/EXAMPLES.en.md#catch-up) |
 | Работать с сохранёнными сообщениями | `search`, `stats`, `style`, `export` | [Поиск и пересказ](docs/EXAMPLES.en.md#search-and-summarize) |
 | Отправлять сообщения и управлять ими | `send`, `reply`, `react`, `edit`, `unsend` | [Предпросмотр и отправка](docs/EXAMPLES.en.md#send-and-fix-messages) |
-| Планировать и автоматизировать | `schedule`, `watch`, `autoreply`, `listen` | [Очереди, вебхуки, ответы и оповещения](docs/AUTOMATION.en.md) |
-| Снова войти в аккаунт (экспериментально) | `login` | [Вход с сохранённым аккаунтом](docs/AUTOMATION.en.md#sign-back-in-after-using-another-computer-experimental) |
+| Планировать и автоматизировать | `schedule`, `watch`, `autoreply`, `listen` (в следующем релизе) | [Очереди, вебхуки, ответы и оповещения](docs/AUTOMATION.en.md) |
+| Снова войти в аккаунт (экспериментально, в следующем релизе) | `login` | [Вход с сохранённым аккаунтом](docs/AUTOMATION.en.md#sign-back-in-after-using-another-computer-experimental) |
 | Работать с файлами и изображениями | `files`, `send-file`, `photo`, `screenshot`, `ocr` | [Файлы и фото](docs/EXAMPLES.en.md#files-and-photos) |
 | Управлять чатами | `room`, `leave`, `leave-channels` | [Наведение порядка в чатах](docs/EXAMPLES.en.md#organize-rooms) |
+
+`listen` и `login` войдут в следующий релиз; пока их нужно устанавливать из исходного кода ([настройка среды разработки](CONTRIBUTING.md#development-setup)).
 
 В [справочнике команд](docs/COMMANDS.md) перечислены все команды, флаги и имена MCP-инструментов.
 
@@ -269,7 +274,7 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 | [Установка](docs/INSTALLATION.en.md) | Установщики, контрольные суммы, обновления и разрешения |
 | [Конфигурация](docs/CONFIGURATION.en.md) | Алиасы, `config.json` и профили MCP-инструментов |
 | [Примеры](docs/EXAMPLES.en.md) | Запросы, команды и примеры JSON |
-| [Автоматизация](docs/AUTOMATION.en.md) | Планирование, очереди, потоки событий, вебхуки, отслеживание уведомлений и повторный вход |
+| [Автоматизация](docs/AUTOMATION.en.md) | Планирование, очереди, потоки событий, вебхуки, отслеживание уведомлений и повторный вход (последние два — в следующем релизе) |
 | [Безопасность](docs/SAFETY.en.md) | Лимиты отправки, подтверждения и личные данные |
 | [Устранение неполадок](docs/TROUBLESHOOTING.en.md) | Коды ошибок, повторные попытки и ограничения платформ |
 | [Справочник команд](docs/COMMANDS.md) | Все флаги и имена MCP |

@@ -75,6 +75,8 @@ sh install.sh
 
 ### 2. 选择权限
 
+如果已有配置，请先查看[权限与默认值](#permissions-and-defaults)。`init` 会修改它，`add` 会覆盖同名别名。
+
 ```sh
 agent-kakao init
 ```
@@ -89,11 +91,11 @@ agent-kakao init
 | 安全模式 | `y` |
 | 在 GitHub 上为仓库加星（如果出现） | 按 Enter 跳过 |
 
-如果已有配置，`init` 会修改它，`add` 会覆盖同名别名。
-
 ### 3. 登记聊天并检查设置
 
 `family` 是别名。把 `"가족"` 换成你的 KakaoTalk 聊天窗口的**准确标题**。
+
+需要运行 `allow-any --off`，因为在 `init` 中回答 `n` 不会关闭已经开启的 `read_any`。
 
 ```sh
 agent-kakao allow-any --off
@@ -101,7 +103,7 @@ agent-kakao add family "가족" --read-only
 agent-kakao doctor
 ```
 
-在 `doctor` 的输出中检查两点：`data.ok` 必须是 `true`；`config` 项中的 `send_enabled`、`read_any` 和 `send_any` 必须都是 `False`。[检查失败时](docs/TROUBLESHOOTING.en.md)
+在 `doctor` 的输出中检查两点：`data.ok` 必须是 `true`；`data.checks` 中 `config` 检查项的 `detail` 必须显示 `send_enabled=False`、`read_any=False` 和 `send_any=False`。[检查失败时](docs/TROUBLESHOOTING.en.md)
 
 ### 4. 读取最近的消息
 
@@ -185,9 +187,10 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 
 ### 检查连接
 
-1. 重启客户端。
-2. 确认工具列表中有 `kakao_read`，没有 `kakao_send`。
-3. 试着这样问。以下消息均为虚构。
+1. 在 macOS 上，确认“系统设置”→“隐私与安全性”→“辅助功能”中已允许此 MCP 客户端。否则 `kakao_read` 会以 `no_accessibility` 失败。
+2. 重启客户端。
+3. 确认工具列表中有 `kakao_read`，没有 `kakao_send`。
+4. 试着这样问。以下消息均为虚构。
 
 > **你** 看看 `family` 里最近五条消息。我们约好晚饭了吗？什么都不要发送。
 >
@@ -207,10 +210,12 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 | 补看消息、找出约定 | `unread`, `recent`, `missed`, `digest`, `todos` | [补看消息](docs/EXAMPLES.en.md#catch-up) |
 | 处理已保存的消息 | `search`, `stats`, `style`, `export` | [搜索与总结](docs/EXAMPLES.en.md#search-and-summarize) |
 | 发送和管理消息 | `send`, `reply`, `react`, `edit`, `unsend` | [预览与发送](docs/EXAMPLES.en.md#send-and-fix-messages) |
-| 定时与自动化 | `schedule`, `watch`, `autoreply`, `listen` | [队列、webhook、回复与提醒](docs/AUTOMATION.en.md) |
-| 重新登录（实验性） | `login` | [用已保存的账号登录](docs/AUTOMATION.en.md#sign-back-in-after-using-another-computer-experimental) |
+| 定时与自动化 | `schedule`, `watch`, `autoreply`, `listen`（下一版本） | [队列、webhook、回复与提醒](docs/AUTOMATION.en.md) |
+| 重新登录（实验性，下一版本） | `login` | [用已保存的账号登录](docs/AUTOMATION.en.md#sign-back-in-after-using-another-computer-experimental) |
 | 处理文件和图片 | `files`, `send-file`, `photo`, `screenshot`, `ocr` | [文件与照片](docs/EXAMPLES.en.md#files-and-photos) |
 | 管理聊天室 | `room`, `leave`, `leave-channels` | [整理聊天室](docs/EXAMPLES.en.md#organize-rooms) |
+
+`listen` 和 `login` 将包含在下一版本中，目前需要从源码安装（[开发环境设置](CONTRIBUTING.md#development-setup)）。
 
 [命令参考](docs/COMMANDS.md)列出了所有命令、参数和 MCP 工具名称。
 
@@ -269,7 +274,7 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 | [安装](docs/INSTALLATION.en.md) | 安装程序、校验和、更新与权限 |
 | [配置](docs/CONFIGURATION.en.md) | 别名、`config.json` 和 MCP 工具配置集 |
 | [示例](docs/EXAMPLES.en.md) | 提示、命令和 JSON 示例 |
-| [自动化](docs/AUTOMATION.en.md) | 定时、队列、事件流、webhook、通知监听和重新登录 |
+| [自动化](docs/AUTOMATION.en.md) | 定时、队列、事件流、webhook、通知监听和重新登录（这两项在下一版本中） |
 | [安全](docs/SAFETY.en.md) | 发送限制、审批和个人数据 |
 | [故障排除](docs/TROUBLESHOOTING.en.md) | 错误代码、重试和平台限制 |
 | [命令参考](docs/COMMANDS.md) | 所有参数和 MCP 名称 |

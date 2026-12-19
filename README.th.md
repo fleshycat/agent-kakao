@@ -75,6 +75,8 @@ sh install.sh
 
 ### 2. เลือกสิทธิ์
 
+ถ้ามีการตั้งค่าอยู่แล้ว โปรดดู[สิทธิ์และค่าเริ่มต้น](#permissions-and-defaults)ก่อน `init` จะแก้ไขค่าเดิม และ `add` จะเขียนทับ alias ที่ชื่อเดียวกัน
+
 ```sh
 agent-kakao init
 ```
@@ -89,11 +91,11 @@ agent-kakao init
 | Safe mode | `y` |
 | กดดาวให้ repository บน GitHub (ถ้ามีถาม) | กด Enter เพื่อข้าม |
 
-ถ้ามีการตั้งค่าอยู่แล้ว `init` จะแก้ไขค่าเดิม และ `add` จะเขียนทับ alias ที่ชื่อเดียวกัน
-
 ### 3. ลงทะเบียนแชตและตรวจการตั้งค่า
 
 `family` คือ alias ให้แทน `"가족"` ด้วย**ชื่อที่ตรงทุกตัวอักษร**ของหน้าต่างแชตใน KakaoTalk
+
+ต้องรัน `allow-any --off` เพราะการตอบ `n` ใน `init` จะไม่ปิด `read_any` ที่เปิดอยู่แล้ว
 
 ```sh
 agent-kakao allow-any --off
@@ -101,7 +103,7 @@ agent-kakao add family "가족" --read-only
 agent-kakao doctor
 ```
 
-ตรวจสองอย่างในผลลัพธ์ของ `doctor` คือ `data.ok` ต้องเป็น `true` และรายการ `config` ต้องแสดง `False` สำหรับ `send_enabled`, `read_any` และ `send_any` [ถ้าการตรวจไม่ผ่าน](docs/TROUBLESHOOTING.en.md)
+ตรวจสองอย่างในผลลัพธ์ของ `doctor` คือ `data.ok` ต้องเป็น `true` และ `detail` ของรายการตรวจ `config` ใน `data.checks` ต้องแสดง `send_enabled=False`, `read_any=False` และ `send_any=False` [ถ้าการตรวจไม่ผ่าน](docs/TROUBLESHOOTING.en.md)
 
 ### 4. อ่านข้อความล่าสุด
 
@@ -185,9 +187,10 @@ agent ที่เข้าถึง shell ได้สามารถรัน 
 
 ### ตรวจการเชื่อมต่อ
 
-1. รีสตาร์ต client ของคุณ
-2. ตรวจว่ารายการเครื่องมือมี `kakao_read` และไม่มี `kakao_send`
-3. ลองถามแบบนี้ ข้อความในตัวอย่างเป็นข้อความสมมติ
+1. บน macOS โปรดตรวจว่า MCP client นี้ได้รับอนุญาตใน System Settings → Privacy & Security → Accessibility แล้ว มิฉะนั้น `kakao_read` จะล้มเหลวด้วย `no_accessibility`
+2. รีสตาร์ต client ของคุณ
+3. ตรวจว่ารายการเครื่องมือมี `kakao_read` และไม่มี `kakao_send`
+4. ลองถามแบบนี้ ข้อความในตัวอย่างเป็นข้อความสมมติ
 
 > **คุณ** ดูห้าข้อความล่าสุดใน `family` หน่อย ตกลงเรื่องข้าวเย็นกันหรือยัง ไม่ต้องส่งอะไรนะ
 >
@@ -207,10 +210,12 @@ agent ที่เข้าถึง shell ได้สามารถรัน 
 | ตามแชตที่พลาดและหานัดหมาย | `unread`, `recent`, `missed`, `digest`, `todos` | [ตามแชต](docs/EXAMPLES.en.md#catch-up) |
 | จัดการข้อความที่บันทึกไว้ | `search`, `stats`, `style`, `export` | [ค้นหาและสรุป](docs/EXAMPLES.en.md#search-and-summarize) |
 | ส่งและจัดการข้อความ | `send`, `reply`, `react`, `edit`, `unsend` | [ดูตัวอย่างก่อนส่งและส่ง](docs/EXAMPLES.en.md#send-and-fix-messages) |
-| ตั้งเวลาและทำงานอัตโนมัติ | `schedule`, `watch`, `autoreply`, `listen` | [คิว, webhook, การตอบกลับ และการแจ้งเตือน](docs/AUTOMATION.en.md) |
-| ลงชื่อเข้าใช้อีกครั้ง (ทดลอง) | `login` | [ลงชื่อเข้าใช้ด้วยบัญชีที่บันทึกไว้](docs/AUTOMATION.en.md#sign-back-in-after-using-another-computer-experimental) |
+| ตั้งเวลาและทำงานอัตโนมัติ | `schedule`, `watch`, `autoreply`, `listen` (รุ่นถัดไป) | [คิว, webhook, การตอบกลับ และการแจ้งเตือน](docs/AUTOMATION.en.md) |
+| ลงชื่อเข้าใช้อีกครั้ง (ทดลอง, รุ่นถัดไป) | `login` | [ลงชื่อเข้าใช้ด้วยบัญชีที่บันทึกไว้](docs/AUTOMATION.en.md#sign-back-in-after-using-another-computer-experimental) |
 | จัดการไฟล์และรูปภาพ | `files`, `send-file`, `photo`, `screenshot`, `ocr` | [ไฟล์และรูปภาพ](docs/EXAMPLES.en.md#files-and-photos) |
 | จัดการห้อง | `room`, `leave`, `leave-channels` | [จัดระเบียบห้อง](docs/EXAMPLES.en.md#organize-rooms) |
+
+`listen` และ `login` จะมีในรุ่นถัดไป ตอนนี้ต้องติดตั้งจากซอร์สโค้ดก่อน ([การตั้งค่าสำหรับการพัฒนา](CONTRIBUTING.md#development-setup))
 
 [คู่มืออ้างอิงคำสั่ง](docs/COMMANDS.md) รวมทุกคำสั่ง ทุก flag และชื่อเครื่องมือ MCP
 
@@ -269,7 +274,7 @@ agent ที่เข้าถึง shell ได้สามารถรัน 
 | [การติดตั้ง](docs/INSTALLATION.en.md) | ตัวติดตั้ง, checksum, การอัปเดต และสิทธิ์ |
 | [การตั้งค่า](docs/CONFIGURATION.en.md) | alias, `config.json` และโปรไฟล์เครื่องมือ MCP |
 | [ตัวอย่าง](docs/EXAMPLES.en.md) | พรอมต์, คำสั่ง CLI และตัวอย่าง JSON |
-| [ระบบอัตโนมัติ](docs/AUTOMATION.en.md) | การตั้งเวลา, คิว, event stream, webhook, การฟังการแจ้งเตือน และการลงชื่อเข้าใช้อีกครั้ง |
+| [ระบบอัตโนมัติ](docs/AUTOMATION.en.md) | การตั้งเวลา, คิว, event stream, webhook, การฟังการแจ้งเตือน และการลงชื่อเข้าใช้อีกครั้ง (สองอย่างหลังมีในรุ่นถัดไป) |
 | [ความปลอดภัย](docs/SAFETY.en.md) | ขีดจำกัดการส่ง, การอนุมัติ และข้อมูลส่วนบุคคล |
 | [การแก้ปัญหา](docs/TROUBLESHOOTING.en.md) | รหัสข้อผิดพลาด, การลองใหม่ และข้อจำกัดของแพลตฟอร์ม |
 | [คู่มืออ้างอิงคำสั่ง](docs/COMMANDS.md) | ทุก flag และชื่อ MCP |

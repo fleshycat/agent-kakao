@@ -4,7 +4,7 @@
 
 [Aliases](#aliases) · [Any room](#any-room) · [Settings](#settings) · [MCP](#mcp) · [CLI only](#cli-only)
 
-> **Check permissions first.** On a new setup, pressing Enter at the sending and any-room prompts of `init` allows sending to unregistered chats by exact title. Check `send_enabled`, `read_any` and `send_any` with `agent-kakao doctor`. [Start with reading only](../README.en.md#quick-start)
+> **Check permissions first.** On a new setup, pressing Enter at the sending and any-room prompts of `init` allows sending to unregistered chats by exact title. Check `send_enabled`, `read_any` and `send_any` with `agent-kakao doctor`. [Read-only answers per prompt](../README.en.md#2-choose-permissions)
 
 ## Aliases
 
@@ -77,7 +77,7 @@ How the settings combine:
 | `mcp_tools` | global | `all` | MCP tool profile: `read`, `send` or `all`. `agent-kakao mcp --tools` overrides it |
 | `leave_channels_max` | global | none | `leave-channels` leaves at most this many rooms per run. More is refused with `leave_cap` |
 | `experimental` | global | `false` | Allow chip-driven commands (`channels`, `leave --channel`, `leave-channels`) that can misfire |
-| `history_export` | global | `false` | On Windows, `history` reads the whole chat with KakaoTalk's own "save chat" (Ctrl+S in the chat window) instead of scrolling. It takes seconds and does not cut long messages, but it takes focus meanwhile and the save dialog's default folder becomes `saved-chats`. Falls back to scrolling when it fails |
+| `history_export` | global | `false` | On Windows, `history` reads the whole chat with KakaoTalk's own "save chat" (Ctrl+S in the chat window) instead of scrolling. See [Limits](TROUBLESHOOTING.en.md#limits) |
 | `keywords` | global | none | Words that `digest` and `missed` count and `watch` looks for |
 | `mention_names` | global | none | Names `autoreply --mention` answers to, besides your own name in the room |
 | `download_dir` | global | Windows `Documents\카카오톡 받은 파일`, macOS `~/Downloads` | Where KakaoTalk saves files. The macOS folder also holds other apps' downloads, so without `download_dir` only its top level is listed. The Windows folder and a folder you set include subfolders |
@@ -99,13 +99,11 @@ How the settings combine:
 | `auto_open` | per room | `true` | Open a closed allowlisted room by searching the chat list |
 | `lock_wait_s` | `defaults` only | 60 | Seconds a command waits in line while another one uses KakaoTalk, then `busy` |
 
-### Defaults changed in 1.2.0
+### Upgrading from 1.1.0 or earlier
 
-Check this if your configuration comes from 1.1.0 or earlier. Values you wrote are kept. Only absent keys behave differently.
-
-- When the key is absent, `send_enabled`, `files` and a room's `send` count as on. Write `false` to keep them off.
-- `add` makes a room that can send. Rooms added earlier without `--send` are stored with `"send": false` and stay read only.
-- Running `init` again on a configuration without `send_any` also takes Enter as yes at the any-room prompt. A configuration that `init` never touched again still uses allowlisted rooms only.
+- Values you wrote are kept. When the key is absent, `send_enabled`, `files` and a room's `send` count as on, so write `false` to keep them off.
+- Rooms added earlier without `--send` are stored with `"send": false` and stay read only.
+- After switching to `strict`, restart any running agent-kakao process (`mcp`, `run`, `watch`). A 1.1.0 process reads `"strict"` as plain on and may save it as `true`, lowering the level.
 
 ## MCP
 
@@ -156,4 +154,4 @@ These commands are left out of MCP on purpose. An agent on MCP cannot widen its 
 | `open-windows` | A quick shell check. `kakao_status` reports the same windows |
 | `mcp` | It is the server itself |
 
-If the agent also has shell or file access, it can run `agent-kakao add` or edit the configuration file regardless of MCP.
+MCP limits do not apply to an agent with shell or file access ([Room access](SAFETY.en.md#room-access)).

@@ -50,7 +50,7 @@ agent-kakao history me   # scroll to the top and save the whole history to the l
 ```
 
 - `full` returns the last message as is when it was not cut.
-- With `"history_export": true` in the config, `history` on Windows reads the room with KakaoTalk's own chat save in a few seconds. When the save dialog does not open, the input box holds a draft, or the saved chat does not match the recent messages in the window, it scrolls instead. `source` (`export` or `scroll`) and `export_error` (why it fell back) in the result say which. macOS always scrolls.
+- With `"history_export": true` in the config, `history` on Windows reads the room with KakaoTalk's own chat save in a few seconds. When the save dialog does not open, the input box holds a draft, or the saved chat does not match the recent messages in the window, it scrolls instead. `source` (`export` or `scroll`) and `export_error` (why it fell back) in the result say which. macOS always scrolls. Cautions are in [Limits](TROUBLESHOOTING.en.md#limits).
 
 The last 10 messages as plain lines in PowerShell:
 
@@ -141,7 +141,7 @@ Today
 - `send` sends one message and reads the room again to confirm it arrived. If the input box holds a draft, it stops instead of overwriting it.
 - `send-result`: a send queued while the PC was locked shows its real outcome once `flush` or `run` sent it. After `cancel` it is `sent: false, cancelled: true`.
 - Use `ask` in a room where someone can answer. In your own chat it only times out. `--timeout` defaults to `reply_wait_s`, else 60 seconds.
-- `edit` and `unsend` work only while the room's last message is the one agent-kakao sent or edited last. They never touch messages you wrote yourself, even in your own chat. Without `--everyone`, `unsend` deletes on this PC only.
+- Which messages `edit` and `unsend` may touch is in [Send limits and results](SAFETY.en.md#send-limits-and-results). Without `--everyone`, `unsend` deletes on this PC only.
 - With `signature` set, that line is added under each message sent. Length limits count it. `autoreply` recognizes its own replies by it and never answers them.
 
 A build notification from the shell:
@@ -172,7 +172,7 @@ Picking the target:
 Results:
 
 - When several messages fit, nothing is sent or changed. The result has `"ambiguous": true`, `"candidates": [{date, time, sender, text}, ...]` and `"sent": false` (`reply`) or `"reacted": false` (`react`). Narrow it and run again. When none fits, the error is `message_not_found`.
-- `reply` returns `{"sent": true, "verified": true, "reply_to": {...}, "is_reply": true}`. `is_reply` means the new message was read back as a reply. `--dry-run` shows only `reply_to` and `would_send` and sends nothing.
+- `reply` returns `{"sent": true, "verified": true, "reply_to": {...}, "is_reply": true}`. `is_reply` means the new message was read back as a reply. `--dry-run` sends nothing and returns `room`, `would_send`, `reply_to`, `last_speaker`, `last_messages` and `approve`.
 - `react` returns `{"reacted": true, "removed": false, "type": "check", "to": {...}, "verified": true}`. With `--remove` it is `"reacted": false, "removed": true, "type": null`.
 - `verified` comes from the message's who-reacted list. When it is `false`, a `note` says so. Check KakaoTalk before trying again.
 
@@ -185,7 +185,7 @@ Permissions and limits:
 - `react --remove` works only when the who-reacted list shows one kind with exactly one person, you. Picking a kind you already put there changes nothing. In rooms where one person may put several kinds, another `--type` is added beside the first.
 - Open-chat rooms may offer 댓글 instead of 답장.
 - macOS: even with KakaoTalk in the background, it looks for the picker and the who-reacted list on the target message first. If it cannot identify the picker in time, it returns `react_unavailable` without choosing a reaction.
-- Windows: it drives the message's right-click menu with the real mouse and keys and can take tens of seconds. Leave the mouse and keyboard alone meanwhile. The target is found by its text alone, so a text that appears more than once in the loaded chat is refused (`bubble_mismatch`). The target must lie within six pages of the newest message. Menu labels are read with Windows OCR (Korean).
+- Windows: it drives the right-click menu with the real mouse and takes tens of seconds. Leave the PC alone meanwhile. The target text must appear only once in the loaded chat and lie within six pages of the bottom. Menu labels are read with Korean Windows OCR, so OCR must be installed.
 
 ### Send without bringing KakaoTalk forward
 
@@ -203,7 +203,7 @@ agent-kakao react club --to-text "Meet at the library" --type check --background
 - If KakaoTalk takes the front during the action on Windows, the previous window gets it back. If that fails, the result carries `background_restore_failed: true`.
 - It stops when: the screen is locked, KakaoTalk is already in front (macOS), that chat window is in front or minimized (Windows), approval is required, the room is closed, or the target is ambiguous.
 - Closed rooms stay closed even with `--dry-run`. It never queues the action or brings KakaoTalk forward to retry.
-- On an error or an `unknown` result, check KakaoTalk and do not resend.
+- On an error or an `unknown` result, do not resend ([Send limits and results](SAFETY.en.md#send-limits-and-results)).
 
 ## Files and photos
 

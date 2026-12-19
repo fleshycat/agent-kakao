@@ -118,11 +118,9 @@ agent-kakao init
 agent-kakao doctor
 ```
 
-For a read-only setup, answer as in the [quick start table](../README.en.md#2-choose-permissions).
+The prompt order and read-only answers are in the [quick start](../README.en.md#2-choose-permissions). On a new configuration, Enter means yes from the sending prompt through the any-room prompt, and no at safe mode.
 
-`init` asks, in order: the risk prompt, your own chat's title, sending, the download-folder listing, sending from rooms with no `send` setting (`defaults.send`), reading and sending to any room by exact title (`allow-any --send`), and safe mode. From sending through the any-room prompt, Enter means yes. At the safe-mode prompt, Enter means no. A value already in the configuration is the default instead. Answering `n` at the any-room prompt turns off `send_any` only and keeps an existing `read_any`. To turn both off, run `agent-kakao allow-any --off`.
-
-At the end, `init` asks once whether to star this repository through `gh`. It asks only in a terminal, with `gh` installed, and if you have not starred it yet. Only `y` stars it. If `gh` is missing or not signed in, it prints the repository link instead. Set `AGENT_KAKAO_NO_STAR=1` to turn the prompt off.
+If `gh` is signed in and you have not starred the repository yet, `init` finally asks whether to star it. Only `y` stars it, and `AGENT_KAKAO_NO_STAR=1` skips the question.
 
 `doctor` checks the OS and Python versions, the configuration switches, whether KakaoTalk is running and is a tested version, its executable signature, the clipboard history and unconfirmed sends. The output leaves out room titles and paths, so you can paste it into an issue. Check `data.ok` and each check.
 

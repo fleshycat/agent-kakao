@@ -50,7 +50,7 @@ agent-kakao history me   # 위로 끝까지 스크롤해 과거 대화 전체를
 ```
 
 - `full`은 마지막 메시지가 잘리지 않았으면 그대로 돌려줍니다.
-- 설정에 `"history_export": true`를 켜면 윈도우의 `history`는 카톡의 "대화 내용 저장"으로 몇 초 만에 읽습니다. 저장 창이 뜨지 않거나, 입력창에 쓰던 글이 있거나, 저장한 내용이 창에 보이는 최근 메시지와 맞지 않으면 스크롤로 돌아갑니다. 결과의 `source`(`export` 또는 `scroll`)와 `export_error`(돌아간 이유)로 확인합니다. macOS는 항상 스크롤합니다.
+- 설정에 `"history_export": true`를 켜면 윈도우의 `history`는 카톡의 "대화 내용 저장"으로 몇 초 만에 읽습니다. 저장 창이 뜨지 않거나, 입력창에 쓰던 글이 있거나, 저장한 내용이 창에 보이는 최근 메시지와 맞지 않으면 스크롤로 돌아갑니다. 결과의 `source`(`export` 또는 `scroll`)와 `export_error`(돌아간 이유)로 확인합니다. macOS는 항상 스크롤합니다. 주의할 점은 [한계와 주의](TROUBLESHOOTING.md#한계와-주의)에 있습니다.
 
 PowerShell에서 최근 10개를 한 줄씩 보려면 이렇게 합니다.
 
@@ -141,7 +141,7 @@ agent-kakao unsend me --everyone                        # 모두에게서 지우
 - `send`는 한 건을 보내고, 방을 다시 읽어 실제로 올라갔는지 확인합니다. 입력창에 쓰던 글이 있으면 덮어쓰지 않고 멈춥니다.
 - `send-result`: 잠금 중이라 대기열에 들어간 전송은 `flush`나 `run`이 보낸 뒤 실제 결과로 바뀝니다. `cancel`로 취소하면 `sent: false, cancelled: true`입니다.
 - `ask`는 답할 사람이 있는 방에서 씁니다. 나와의 채팅에서는 시간 초과만 납니다. `--timeout` 기본값은 `reply_wait_s`, 없으면 60초입니다.
-- `edit`와 `unsend`는 방의 마지막 메시지가 agent-kakao가 마지막으로 보냈거나 고친 메시지일 때만 됩니다. 직접 쓴 메시지는 나와의 채팅에서도 건드리지 않습니다. `unsend`에 `--everyone`이 없으면 이 PC에서만 지웁니다.
+- `edit`와 `unsend`가 건드릴 수 있는 메시지는 [전송 한도와 결과](SAFETY.md#전송-한도와-결과)에 있습니다. `unsend`에 `--everyone`이 없으면 이 PC에서만 지웁니다.
 - `signature`를 정하면 보내는 메시지 아래에 그 한 줄이 붙습니다. 길이 한도는 서명까지 포함해 셉니다. `autoreply`는 서명으로 자기가 보낸 답을 알아보고 다시 답하지 않습니다.
 
 셸에서 빌드 결과를 나에게 알릴 수도 있습니다.
@@ -172,7 +172,7 @@ agent-kakao react family --to-text "저녁 몇 시에 볼까?" --remove
 결과:
 
 - 맞는 메시지가 여럿이면 아무것도 보내거나 바꾸지 않습니다. 결과는 `"ambiguous": true`, `"candidates": [{date, time, sender, text}, ...]`와 `"sent": false`(`reply`) 또는 `"reacted": false`(`react`)입니다. 후보를 보고 좁혀서 다시 실행합니다. 하나도 없으면 `message_not_found`입니다.
-- `reply`는 `{"sent": true, "verified": true, "reply_to": {...}, "is_reply": true}`를 돌려줍니다. `is_reply`는 새 메시지가 답장으로 읽혔다는 뜻입니다. `--dry-run`은 `reply_to`와 `would_send`만 보여 주고 보내지 않습니다.
+- `reply`는 `{"sent": true, "verified": true, "reply_to": {...}, "is_reply": true}`를 돌려줍니다. `is_reply`는 새 메시지가 답장으로 읽혔다는 뜻입니다. `--dry-run`은 보내지 않고 `room`, `would_send`, `reply_to`, `last_speaker`, `last_messages`, `approve`를 돌려줍니다.
 - `react`는 `{"reacted": true, "removed": false, "type": "check", "to": {...}, "verified": true}`를 돌려줍니다. `--remove`면 `"reacted": false, "removed": true, "type": null`입니다.
 - `verified`는 메시지의 공감한 사람 목록으로 확인합니다. `false`면 `note`가 카톡에서 직접 확인하라고 알려 줍니다. 다시 누르기 전에 카톡에서 확인하세요.
 
@@ -185,7 +185,7 @@ agent-kakao react family --to-text "저녁 몇 시에 볼까?" --remove
 - `react --remove`는 공감한 사람 목록에 한 종류, 한 사람(나)만 있을 때만 됩니다. 이미 누른 종류를 다시 고르면 아무것도 바뀌지 않습니다. 한 사람이 여러 종류를 누를 수 있는 방에서는 다른 `--type`이 첫 공감 옆에 더해집니다.
 - 열린 채팅방(오픈채팅)은 `답장` 대신 `댓글`만 줄 수 있습니다.
 - macOS: 카톡 창이 뒤에 있어도 대상 메시지에서 공감 선택 창과 공감한 사람 목록을 먼저 찾습니다. 선택 창을 제때 확인하지 못하면 공감을 누르지 않고 `react_unavailable`을 돌려줍니다.
-- 윈도우: 메시지의 우클릭 메뉴를 실제 마우스와 키보드로 다루며 수십 초 걸릴 수 있습니다. 그동안 마우스와 키보드를 건드리지 마세요. 대상은 글로만 찾으므로 불러온 대화에 같은 글이 두 번 이상 있으면 거부합니다(`bubble_mismatch`). 대상은 최신 메시지에서 6페이지 안에 있어야 합니다. 메뉴 글자는 윈도우 OCR(한국어)로 읽습니다.
+- 윈도우: 우클릭 메뉴를 실제 마우스로 다루며 수십 초 걸립니다. 그동안 손대지 마세요. 대상 글은 불러온 대화에 한 번만, 맨 아래에서 6페이지 안에 있어야 합니다. 메뉴 글자는 한국어 윈도우 OCR로 읽으므로 OCR이 없으면 동작하지 않습니다.
 
 ### 카톡을 맨 앞으로 가져오지 않고 보내기
 
@@ -203,7 +203,7 @@ agent-kakao react club --to-text "장소는 도서관이에요" --type check --b
 - 윈도우에서 작업 중에 카톡이 맨 앞으로 오면 원래 창에 돌려줍니다. 돌려주지 못하면 결과에 `background_restore_failed: true`가 붙습니다.
 - 다음 경우에는 멈춥니다: 화면이 잠김, macOS에서 카톡이 이미 맨 앞, 윈도우에서 그 채팅창이 맨 앞이거나 최소화됨, 승인 대화상자가 필요함, 방이 닫혀 있음, 대상이 모호함.
 - `--dry-run`을 함께 써도 닫힌 방을 열지 않습니다. 대기열에 넣거나 카톡을 맨 앞으로 가져와 재시도하지 않습니다.
-- 오류가 나거나 결과가 `unknown`이면 다시 보내지 말고 카톡에서 확인하세요.
+- 오류가 나거나 결과가 `unknown`이면 다시 보내지 마세요([전송 한도와 결과](SAFETY.md#전송-한도와-결과)).
 
 ## 사진과 파일
 

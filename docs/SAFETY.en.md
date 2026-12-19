@@ -2,15 +2,17 @@
 
 [한국어](SAFETY.md) · [Quick start](../README.en.md#quick-start) · [Commands](COMMANDS.md)
 
+This page covers room access, safe mode, send limits and private data.
+
 ## Room access
 
-In a fresh `init`, accepting the risk prompt and pressing Enter through the permission questions lets agents read and send to any room by exact title (`read_any`, `send_any`). Narrow it with these switches:
+In a fresh `init`, pressing Enter through the permission questions lets agents read and send to any room by exact title (`read_any`, `send_any`, [answers per prompt](../README.en.md#2-choose-permissions)). Narrow it with these switches:
 
 - `agent-kakao allow-any --off`: only registered aliases open.
 - `add --read-only`: blocks sending for that alias only. With `send_any` on, the same room can still be reached by its exact title (for example `가족`).
 - `"send_enabled": false`: turns off all sending. Edit, delete, room actions and leaving need this switch too.
 - `"files": false`: turns off the downloads folder shared across rooms.
-- `"approve": true` (per room): a Yes/No dialog on the PC before every send, reply, reaction, edit, delete, file send and room hide.
+- `"approve": true` (per room): a Yes/No dialog on the PC before every send, reply, reaction, edit, delete and file send. In such a room, `--background-only` fails with `background_unavailable`. Hiding a room always shows its own dialog, whatever `approve` says.
 - `agent-kakao mcp --tools read`: serves only the 17 read tools. `--tools send` adds sending. The default is every tool.
 
 The switches live in the [configuration](CONFIGURATION.en.md#settings). Check them with `agent-kakao doctor`.
@@ -30,14 +32,15 @@ The switches live in the [configuration](CONFIGURATION.en.md#settings). Check th
 - Blocked actions return `safe_mode`. Send switches and limits apply separately.
 - In `on`, regular sends still work, including `send` called by a `watch --hook` script.
 - MCP clients can only raise the level. A person lowers it in a terminal with `agent-kakao safe-mode off`.
-- Restart running `mcp`, `run` and `watch` processes after upgrading.
+- Restart running `mcp`, `run` and `watch` processes after upgrading ([Upgrading from 1.1.0 or earlier](CONFIGURATION.en.md#upgrading-from-110-or-earlier)).
 
 ## Send limits and results
 
 - By default: 10 messages per minute across rooms, at least three seconds apart in one room. The other limits are in the [settings](CONFIGURATION.en.md#settings).
 - The same text to the same room within a minute is refused (`duplicate_send`). Reuse one `--op-id` for one operation to avoid double sends.
 - Two unconfirmed sends in a row stop all sending until a person runs `agent-kakao reset`.
-- Drafts are never overwritten. Edit and delete touch only messages agent-kakao sent.
+- Drafts are never overwritten.
+- Edit and delete work only while the room's last message is the one agent-kakao sent or edited last. They never touch messages you wrote yourself, even in your own chat.
 - Every send, edit and delete is read back from the room.
 - **On `sent: "unknown"`, do not resend.** It may have gone through. Check KakaoTalk, or run `agent-kakao send-result <op-id>` if you gave `--op-id`.
 - CLI and MCP processes share a lock, so only one action runs at a time.

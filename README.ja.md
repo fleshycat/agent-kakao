@@ -76,6 +76,8 @@ sh install.sh
 
 ### 2. 権限を選ぶ
 
+すでに設定がある場合は、先に[権限と既定値](#permissions-and-defaults)を確認してください。`init` はその設定を変更し、`add` は同じ名前のエイリアスを上書きします。
+
 ```sh
 agent-kakao init
 ```
@@ -90,11 +92,11 @@ agent-kakao init
 | セーフモード | `y` |
 | GitHub でリポジトリにスターを付ける（表示された場合） | Enter でスキップ |
 
-すでに設定がある場合、`init` はその設定を変更し、`add` は同じ名前のエイリアスを上書きします。
-
 ### 3. チャットを登録して設定を確認する
 
 `family` はエイリアスです。`"가족"` を KakaoTalk のチャットウィンドウの**正確なタイトル**に置き換えてください。
+
+`init` で `n` と答えても、すでに有効な `read_any` はオフにならないため、`allow-any --off` を実行します。
 
 ```sh
 agent-kakao allow-any --off
@@ -102,7 +104,7 @@ agent-kakao add family "가족" --read-only
 agent-kakao doctor
 ```
 
-`doctor` の出力で 2 点を確認します。`data.ok` は `true` である必要があります。`config` の項目では、`send_enabled`、`read_any`、`send_any` がすべて `False` である必要があります。[確認に失敗した場合](docs/TROUBLESHOOTING.en.md)
+`doctor` の出力で 2 点を確認します。`data.ok` は `true` である必要があります。`data.checks` の `config` 項目の `detail` に `send_enabled=False`、`read_any=False`、`send_any=False` と表示される必要があります。[確認に失敗した場合](docs/TROUBLESHOOTING.en.md)
 
 ### 4. 最近のメッセージを読む
 
@@ -187,9 +189,10 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 
 ### 接続を確認する
 
-1. クライアントを再起動します。
-2. ツール一覧に `kakao_read` があり、`kakao_send` がないことを確認します。
-3. 次のように聞いてみます。メッセージは架空のものです。
+1. macOS では、システム設定 → プライバシーとセキュリティ → アクセシビリティでこの MCP クライアントが許可されていることを確認します。許可されていないと、`kakao_read` は `no_accessibility` で失敗します。
+2. クライアントを再起動します。
+3. ツール一覧に `kakao_read` があり、`kakao_send` がないことを確認します。
+4. 次のように聞いてみます。メッセージは架空のものです。
 
 > **あなた** `family` の最新 5 件を確認して。夕食の約束は決まった？ 何も送信しないで。
 >
@@ -209,10 +212,12 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 | たまった会話の確認と予定の把握 | `unread`, `recent`, `missed`, `digest`, `todos` | [キャッチアップ](docs/EXAMPLES.en.md#catch-up) |
 | 保存済みメッセージの活用 | `search`, `stats`, `style`, `export` | [検索と要約](docs/EXAMPLES.en.md#search-and-summarize) |
 | メッセージの送信と管理 | `send`, `reply`, `react`, `edit`, `unsend` | [プレビューと送信](docs/EXAMPLES.en.md#send-and-fix-messages) |
-| 予約と自動化 | `schedule`, `watch`, `autoreply`, `listen` | [キュー、Webhook、自動返信、通知](docs/AUTOMATION.en.md) |
-| 再サインイン（実験的） | `login` | [保存したアカウントでサインイン](docs/AUTOMATION.en.md#sign-back-in-after-using-another-computer-experimental) |
+| 予約と自動化 | `schedule`, `watch`, `autoreply`, `listen`（次のリリース） | [キュー、Webhook、自動返信、通知](docs/AUTOMATION.en.md) |
+| 再サインイン（実験的、次のリリース） | `login` | [保存したアカウントでサインイン](docs/AUTOMATION.en.md#sign-back-in-after-using-another-computer-experimental) |
 | ファイルと画像 | `files`, `send-file`, `photo`, `screenshot`, `ocr` | [ファイルと写真](docs/EXAMPLES.en.md#files-and-photos) |
 | ルームの管理 | `room`, `leave`, `leave-channels` | [ルームの整理](docs/EXAMPLES.en.md#organize-rooms) |
+
+`listen` と `login` は次のリリースに含まれます。現時点ではソースからインストールする必要があります（[開発環境のセットアップ](CONTRIBUTING.md#development-setup)）。
 
 すべてのコマンド、フラグ、MCP ツール名は[コマンドリファレンス](docs/COMMANDS.md)にあります。
 
@@ -273,7 +278,7 @@ MCP で送信するには、クライアント設定の `--tools read` を `--to
 | [インストール](docs/INSTALLATION.en.md) | インストーラー、チェックサム、アップデート、権限 |
 | [設定](docs/CONFIGURATION.en.md) | エイリアス、`config.json`、MCP ツールプロファイル |
 | [使用例](docs/EXAMPLES.en.md) | プロンプト、コマンド、JSON の例 |
-| [自動化](docs/AUTOMATION.en.md) | 予約、キュー、イベントストリーム、Webhook、通知の監視、再サインイン |
+| [自動化](docs/AUTOMATION.en.md) | 予約、キュー、イベントストリーム、Webhook、通知の監視、再サインイン（この 2 つは次のリリース） |
 | [安全性](docs/SAFETY.en.md) | 送信制限、承認、個人データ |
 | [トラブルシューティング](docs/TROUBLESHOOTING.en.md) | エラーコード、再試行、プラットフォームの制限 |
 | [コマンドリファレンス](docs/COMMANDS.md) | すべてのフラグと MCP 名 |

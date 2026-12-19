@@ -74,6 +74,8 @@ The [installation guide](docs/INSTALLATION.en.md) covers the standalone exe, uvx
 
 ### 2. Choose permissions
 
+If you already have a configuration, check [Permissions and defaults](#permissions-and-defaults) first. `init` changes it and `add` overwrites an alias of the same name.
+
 ```sh
 agent-kakao init
 ```
@@ -88,11 +90,11 @@ On a new configuration, pressing Enter at the sending and any-room prompts **all
 | Safe mode | `y` |
 | Star the repository on GitHub (if offered) | Press Enter to skip |
 
-If you already have a configuration, `init` changes it and `add` overwrites an alias of the same name.
-
 ### 3. Register a chat and check the setup
 
 `family` is an alias. Replace `"가족"` with the **exact title** of your KakaoTalk chat window.
+
+Run `allow-any --off` because answering `n` in `init` does not turn off a `read_any` that is already on.
 
 ```sh
 agent-kakao allow-any --off
@@ -100,7 +102,7 @@ agent-kakao add family "가족" --read-only
 agent-kakao doctor
 ```
 
-Check two things in the `doctor` output. `data.ok` must be `true`. The `config` entry must show `False` for `send_enabled`, `read_any` and `send_any`. [If a check fails](docs/TROUBLESHOOTING.en.md)
+Check two things in the `doctor` output. `data.ok` must be `true`. In `data.checks`, the `config` check's `detail` must show `send_enabled=False`, `read_any=False` and `send_any=False`. [If a check fails](docs/TROUBLESHOOTING.en.md)
 
 ### 4. Read recent messages
 
@@ -183,9 +185,10 @@ An agent with shell access can run the CLI and change configuration files. The `
 
 ### Check the connection
 
-1. Restart your client.
-2. Check that the tool list has `kakao_read` and does not have `kakao_send`.
-3. Ask something like this. The messages are made up.
+1. On macOS, check that this MCP client is allowed under System Settings → Privacy & Security → Accessibility. Otherwise `kakao_read` fails with `no_accessibility`.
+2. Restart your client.
+3. Check that the tool list has `kakao_read` and does not have `kakao_send`.
+4. Ask something like this. The messages are made up.
 
 > **You** Check the last five messages in `family`. Did we agree on dinner? Don't send anything.
 >
@@ -205,10 +208,12 @@ Chat content the agent reads goes to your AI service. Messages are text written 
 | Catch up and find plans | `unread`, `recent`, `missed`, `digest`, `todos` | [Catch up](docs/EXAMPLES.en.md#catch-up) |
 | Work with saved messages | `search`, `stats`, `style`, `export` | [Search and summarize](docs/EXAMPLES.en.md#search-and-summarize) |
 | Send and manage messages | `send`, `reply`, `react`, `edit`, `unsend` | [Preview and send](docs/EXAMPLES.en.md#send-and-fix-messages) |
-| Schedule and automate | `schedule`, `watch`, `autoreply`, `listen` | [Queues, webhooks, replies and alerts](docs/AUTOMATION.en.md) |
-| Sign back in (experimental) | `login` | [Sign in with your saved account](docs/AUTOMATION.en.md#sign-back-in-after-using-another-computer-experimental) |
+| Schedule and automate | `schedule`, `watch`, `autoreply`, `listen` (next release) | [Queues, webhooks, replies and alerts](docs/AUTOMATION.en.md) |
+| Sign back in (experimental, next release) | `login` | [Sign in with your saved account](docs/AUTOMATION.en.md#sign-back-in-after-using-another-computer-experimental) |
 | Work with files and images | `files`, `send-file`, `photo`, `screenshot`, `ocr` | [Files and photos](docs/EXAMPLES.en.md#files-and-photos) |
 | Manage rooms | `room`, `leave`, `leave-channels` | [Organize rooms](docs/EXAMPLES.en.md#organize-rooms) |
+
+`listen` and `login` are in the next release; install from source for now ([development setup](CONTRIBUTING.md#development-setup)).
 
 The [command reference](docs/COMMANDS.md) lists every command, flag and MCP tool name.
 
@@ -265,7 +270,7 @@ Applies to `v1.7.0`. [Focus and clipboard behavior](docs/TROUBLESHOOTING.en.md#h
 | [Installation](docs/INSTALLATION.en.md) | Installers, checksums, updates and permissions |
 | [Configuration](docs/CONFIGURATION.en.md) | Aliases, `config.json` and MCP tool profiles |
 | [Examples](docs/EXAMPLES.en.md) | Prompts, commands and sample JSON |
-| [Automation](docs/AUTOMATION.en.md) | Scheduling, queues, event streams, webhooks, notification listening and signing back in |
+| [Automation](docs/AUTOMATION.en.md) | Scheduling, queues, event streams, webhooks, notification listening and signing back in (these two in the next release) |
 | [Safety](docs/SAFETY.en.md) | Send limits, approvals and personal data |
 | [Troubleshooting](docs/TROUBLESHOOTING.en.md) | Error codes, retries and platform limitations |
 | [Command reference](docs/COMMANDS.md) | All flags and MCP names |

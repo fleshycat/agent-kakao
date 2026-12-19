@@ -4,7 +4,7 @@
 
 [방 등록](#방-추가와-삭제) · [모든 방 허용](#모든-방-허용) · [설정 파일](#설정-파일) · [MCP](#mcp-설정) · [CLI 전용 명령](#cli-전용-명령)
 
-> **권한을 먼저 확인하세요.** 새 `init`에서 전송과 모든 방 질문에 Enter를 누르면 등록하지 않은 방에도 정확한 제목으로 보낼 수 있습니다. `agent-kakao doctor`에서 `send_enabled`, `read_any`, `send_any`를 확인하세요. [읽기 전용으로 시작하기](../README.md#빠른-시작)
+> **권한을 먼저 확인하세요.** 새 `init`에서 전송과 모든 방 질문에 Enter를 누르면 등록하지 않은 방에도 정확한 제목으로 보낼 수 있습니다. `agent-kakao doctor`에서 `send_enabled`, `read_any`, `send_any`를 확인하세요. [질문별 읽기 전용 답](../README.md#2-초기-권한-설정)
 
 ## 방 추가와 삭제
 
@@ -70,14 +70,14 @@ agent-kakao read "가족" -n 20
 | 이름 | 위치 | 기본값 | 뜻 |
 |---|---|---|---|
 | `send_enabled` | 전체 | `true` | 모든 전송·수정·삭제·방 정리·나가기의 스위치. `false`면 방 설정과 상관없이 모두 거부 |
-| `files` | 전체 | `true` | `files` 명령과 받은 파일 폴더의 `ocr` 허용. 이 폴더에는 모든 방의 파일이 섞여 있으니, 막으려면 `false` |
-| `read_any` | 전체 | `false` | 허용 목록에 없는 방도 정확한 제목으로 읽기. `send_any`가 켜져 있어도 읽기 가능 |
+| `files` | 전체 | `true` | `files` 명령과 다운로드 폴더의 `ocr` 허용. 이 폴더에는 모든 방의 파일이 섞여 있으니, 막으려면 `false` |
+| `read_any` | 전체 | `false` | 허용 목록에 없는 방도 정확한 제목으로 읽기. `send_any`를 켜면 읽기도 허용됨 |
 | `send_any` | 전체 | `false` | 허용 목록에 없는 방에도 정확한 제목으로 보내기(`send_enabled`도 필요) |
 | `safe_mode` | 전체 | `false` | `true`면 수정·삭제·나가기 등을 거부하고 예약 메시지를 보내지 않음. `"strict"`면 일반 전송도 거부. [안전 모드](SAFETY.md#안전-모드) |
 | `mcp_tools` | 전체 | `all` | MCP 도구 묶음: `read`, `send`, `all`. `agent-kakao mcp --tools`가 우선 |
 | `leave_channels_max` | 전체 | 없음 | `leave-channels` 한 번에 나갈 수 있는 방 수. 넘으면 `leave_cap`으로 거부 |
 | `experimental` | 전체 | `false` | 채널 필터 칩을 누르는 명령(`channels`, `leave --channel`, `leave-channels`) 허용 |
-| `history_export` | 전체 | `false` | 윈도우에서 `history`가 스크롤 대신 카톡의 "대화 내용 저장"(채팅창에서 Ctrl+S)으로 대화 전체를 읽음. 몇 초면 끝나고 긴 메시지도 잘리지 않지만, 그동안 포커스를 가져가고 저장 창의 기본 폴더가 `saved-chats`로 바뀜. 실패하면 스크롤로 돌아감 |
+| `history_export` | 전체 | `false` | 윈도우에서 `history`가 스크롤 대신 카톡의 "대화 내용 저장"(채팅창에서 Ctrl+S)으로 대화 전체를 읽음. [한계와 주의](TROUBLESHOOTING.md#한계와-주의) |
 | `keywords` | 전체 | 없음 | `digest`·`missed`가 세고 `watch`가 찾는 단어 |
 | `mention_names` | 전체 | 없음 | `autoreply --mention`이 반응할 이름(방에서 쓰는 내 이름 외에) |
 | `download_dir` | 전체 | 윈도우 `문서\카카오톡 받은 파일`, 맥 `~/Downloads` | 카톡이 파일을 저장하는 폴더. 맥의 다운로드 폴더에는 다른 앱이 받은 파일도 있어서, `download_dir`를 정하지 않으면 맨 위 단계만 봄. 윈도우 폴더와 직접 정한 폴더는 하위 폴더까지 봄 |
@@ -99,13 +99,11 @@ agent-kakao read "가족" -n 20
 | `auto_open` | 방별 | `true` | 닫힌 허용 방을 대화 목록 검색으로 엶 |
 | `lock_wait_s` | `defaults`만 | 60 | 다른 명령이 카톡을 쓰는 동안 줄 서서 기다리는 시간(초). 넘으면 `busy` |
 
-### 1.2.0 기본값 변경
+### 1.1.0 이하에서 올리는 경우
 
-1.1.0 이하에서 올라온 설정이라면 확인하세요. 직접 적어 둔 값은 그대로이고, 키가 없을 때만 동작이 바뀌었습니다.
-
-- 키가 없으면 `send_enabled`, `files`, 방의 `send`가 켜진 것으로 봅니다. 막으려면 `false`를 적으세요.
-- `add`는 보낼 수 있는 방을 만듭니다. 예전에 `--send` 없이 넣은 방은 `"send": false`로 저장되어 있어 계속 읽기 전용입니다.
-- `init`을 다시 실행하면 `send_any`가 없는 설정에서도 아무 방 질문의 Enter가 "예"입니다. `init`을 다시 실행하지 않은 설정은 그대로 허용 목록의 방만 씁니다.
+- 직접 적은 값은 그대로입니다. 키가 없으면 `send_enabled`, `files`, 방의 `send`가 켜진 것으로 보니, 막으려면 `false`를 적으세요.
+- 예전에 `--send` 없이 넣은 방은 `"send": false`로 저장되어 계속 읽기 전용입니다.
+- `strict`로 바꾼 뒤에는 실행 중인 agent-kakao 프로세스(`mcp`, `run`, `watch`)를 다시 시작하세요. 1.1.0 프로세스는 `"strict"`를 그냥 켜짐으로 읽고 `true`로 저장해 단계를 낮출 수 있습니다.
 
 ## MCP 설정
 
@@ -156,4 +154,4 @@ agent-kakao read "가족" -n 20
 | `open-windows` | 셸용 빠른 점검입니다. `kakao_status`가 같은 창 목록을 알려줍니다 |
 | `mcp` | 서버 자체입니다 |
 
-에이전트에게 셸이나 파일 접근 권한도 주면 MCP와 상관없이 `agent-kakao add`를 실행하거나 설정 파일을 고칠 수 있습니다.
+셸이나 파일 접근 권한이 있는 에이전트에게는 MCP 제한이 적용되지 않습니다([접근 범위](SAFETY.md#접근-범위)).

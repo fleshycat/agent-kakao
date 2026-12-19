@@ -132,7 +132,7 @@ agent-kakao search <query> [--room ROOM] [--context CONTEXT] [--rank]
 agent-kakao digest [--minutes MINUTES]
 ```
 
-- `--minutes`: only messages from the last N minutes
+- `--minutes`: only messages from the last N minutes (default: the whole log)
 
 ### todos
 
@@ -159,8 +159,8 @@ agent-kakao export <alias> [--from FROM] [--to TO] [--format FORMAT]
 ```
 
 - `alias`: room alias from the allowlist, or an exact chat title when read_any is on
-- `--from`: first day, YYYY-MM-DD
-- `--to`: last day, YYYY-MM-DD
+- `--from`: first day, YYYY-MM-DD (default: from the start of the log)
+- `--to`: last day, YYYY-MM-DD, included (default: to the end of the log)
 - `--format`: md (default) or jsonl
 
 ### style
@@ -339,7 +339,7 @@ agent-kakao schedule <alias> [text] [--at AT] [--stdin]
 
 - `alias`: room alias from the allowlist, or an exact chat title when read_any is on
 - `text`: message text
-- `--at`: local time, e.g. 2026-11-30T09:00
+- `--at`: local time, not in the past, no UTC offset, e.g. 2026-11-30T09:00
 - `--stdin`: read the message text from stdin, keeping it out of process arguments
 
 ### queue

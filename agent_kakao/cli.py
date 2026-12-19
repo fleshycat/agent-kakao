@@ -7,7 +7,6 @@ import sys
 from importlib import resources
 
 from . import __version__, backends, login
-from .backends.windows import signer
 from .bridge import DEFAULTS, REACTIONS, SAFE_LEVELS, safe_level
 from .core import CONFIG, DATA, KINDS, TESTED_KAKAO, Bridge, KakaoError
 
@@ -97,6 +96,7 @@ def doctor(bridge, korean=None):
         if exe:
             version = bridge.win.kakao_version() or "?"
             check("kakaotalk_version_tested", version.startswith(TESTED_KAKAO), version)
+            from .backends.windows import signer  # Windows only: cli itself loads nothing platform-specific
             status, subject = signer(exe)  # only the signer is reported, never the path
             check("kakaotalk_signed_by_kakao", status == "Valid" and "O=Kakao Corp." in subject, status or "unknown")
         try:
@@ -904,9 +904,10 @@ def parser():
 
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
-    args = parser().parse_args(argv)
+    cli_parser = parser()
+    args = cli_parser.parse_args(argv)
     if args.cmd == "login" and args.submit and args.action not in ("fill", "wait"):
-        parser().error("--submit requires login fill or login wait")
+        cli_parser.error("--submit requires login fill or login wait")
     bridge = Bridge(data=DATA, config=CONFIG)
     if args.cmd == "mcp":
         try:

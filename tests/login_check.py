@@ -31,10 +31,11 @@ def backend():
     return mock
 
 
-def command(c, api, *args):
+def command(c, api, *args, terminal=True):
     stderr = io.StringIO()
     with (contextlib.redirect_stderr(stderr), patch.object(cli, "Bridge", return_value=c.b),
-          patch.object(login, "_backend", return_value=api)):
+          patch.object(login, "_backend", return_value=api),
+          patch.object(login, "_interactive", return_value=terminal and args[:1] != ("save",))):
         rc, text = capture(lambda: cli.main(["login", *args]))
     output = text + stderr.getvalue()
     assert USER not in output and PASSWORD not in output
@@ -43,7 +44,7 @@ def command(c, api, *args):
             data = file.read_bytes()
             assert USER.encode() not in data and PASSWORD.encode() not in data
     envelope = json.loads(text)
-    assert (rc == 0) == envelope["ok"]
+    assert (rc == 0) == envelope["ok"] and envelope["command"] == "login"
     return envelope["data"] if rc == 0 else envelope["error"]
 
 
@@ -88,6 +89,34 @@ def test_save_requires_hidden_prompts_and_never_echoes_bad_arguments():
         api.forget.return_value = True
         assert command(c, api, "forget") == {"removed": True}
         assert not api.read.called and not api.find_form.called
+
+
+def test_fill_and_wait_need_a_person_at_a_terminal():
+    """An agent's shell has no console: chat text that talks an agent into `login wait --submit` gets nowhere."""
+    api = backend()
+    with room({}) as c:
+        for args in [("fill",), ("fill", "--submit"), ("wait",), ("wait", "--submit")]:
+            err = command(c, api, *args, terminal=False)
+            assert (err["code"], err["retry"]) == ("terminal_required", "no")
+        assert not api.mock_calls, "no window is looked for and the vault stays closed"
+        api.forget.return_value = False
+        assert command(c, api, "forget", terminal=False) == {"removed": False}
+
+
+def test_keychain_round_trip_on_a_macos_ci_runner():
+    """The real Security framework, under a throwaway service name. Only on CI: a developer's keychain is left alone."""
+    if sys.platform != "darwin" or not os.environ.get("GITHUB_ACTIONS"):
+        return
+    with patch.object(maclogin, "SERVICE", f"agent-kakao/test-{os.getpid()}"):
+        try:
+            assert maclogin.read() is None and not maclogin.forget()
+            maclogin.save(BLOB)
+            assert maclogin.read() == BLOB
+            maclogin.save(BLOB + b"2")  # a second save replaces the entry
+            assert maclogin.read() == BLOB + b"2"
+        finally:
+            removed = maclogin.forget()
+        assert removed and maclogin.read() is None
 
 
 def test_no_mcp_entry_or_implicit_login():

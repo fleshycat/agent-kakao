@@ -13,6 +13,7 @@ import sys
 from fakes import FakeWin, ROOM, capture, json_values, room, run_all
 
 from agent_kakao import __version__, cli
+from agent_kakao.backends import windows
 from agent_kakao.errors import KakaoError
 
 
@@ -334,7 +335,7 @@ def test_signer_passes_the_path_through_the_environment():
     import os
     os.environ["PSModulePath"] = "C:\\pwsh7\\Modules"
     try:
-        assert cli.signer("C:\\a b\\it's.exe") == ("Valid", "CN=Kakao Corp., O=Kakao Corp.")
+        assert windows.signer("C:\\a b\\it's.exe") == ("Valid", "CN=Kakao Corp., O=Kakao Corp.")
     finally:
         subprocess.run = real
         del os.environ["PSModulePath"]
@@ -348,7 +349,7 @@ def test_signer_reads_a_real_signature_on_windows():
         return
     import os
     notepad = os.path.join(os.environ["SystemRoot"], "System32", "notepad.exe")
-    status, subject = cli.signer(notepad)
+    status, subject = windows.signer(notepad)
     if status != "Valid":  # show what PowerShell said
         import base64
         script = "Get-AuthenticodeSignature -LiteralPath $env:AGENT_KAKAO_EXE | Format-List *"
@@ -358,7 +359,7 @@ def test_signer_reads_a_real_signature_on_windows():
                              env={**env, "AGENT_KAKAO_EXE": notepad})
         raise AssertionError((status, subject, raw.stdout[-800:], raw.stderr[-800:]))
     assert "Microsoft" in subject, subject
-    assert cli.signer(os.path.join(os.environ["SystemRoot"], "no such file.exe"))[0] != "Valid"
+    assert windows.signer(os.path.join(os.environ["SystemRoot"], "no such file.exe"))[0] != "Valid"
 
 
 def test_doctor_reports_korean_ocr():

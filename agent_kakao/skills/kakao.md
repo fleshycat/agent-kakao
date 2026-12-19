@@ -146,6 +146,8 @@ These are not MCP tools. Do not run them unless the user asks in their own words
 - `autoreply`, `run`, `flush`: send without a new request for each message (hook replies, queued and scheduled messages).
 - `mcp`: starts the MCP server.
 
+Never run `agent-kakao login` (any action), and never ask for, read or repeat the user's KakaoTalk account or password: only the user runs it, in their own terminal. If KakaoTalk is signed out, tell the user.
+
 If you have a shell, still never run `leave` or `leave-channels` unless the user named the rooms, or confirmed the list from `leave-channels --older-than N --preview` (which leaves nothing).
 
 ## Errors

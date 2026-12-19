@@ -18,7 +18,7 @@ from agent_kakao.errors import KakaoError
 def popup(**changes):
     base = win._Window(100, 42, "SyntheticPopup",
                        win.WS_POPUP | win.WS_VISIBLE,
-                       win.WS_EX_NOACTIVATE | win.WS_EX_TOOLWINDOW,
+                       win.WS_EX_NOACTIVATE | win.WS_EX_TOOLWINDOW | win.WS_EX_TOPMOST,
                        (10, 20, 330, 140), root=100)
     return replace(base, **changes)
 
@@ -148,6 +148,14 @@ class Signals(unittest.TestCase):
             rejected.append(replace(original, style=original.style | style))
         for window in rejected:
             with self.subTest(window=window):
+                self.assertFalse(win._candidate(self.desktop, window))
+
+    def test_kakaotalk_own_menus_and_pickers_are_not_alerts(self):
+        original = self.desktop.windows[100]
+        for window in (replace(original, exstyle=win.WS_EX_NOACTIVATE | win.WS_EX_TOOLWINDOW),  # not kept on top
+                       replace(original, cls="EVA_Menu")):
+            with self.subTest(window=window):
+                self.desktop.windows[100] = window
                 self.assertFalse(win._candidate(self.desktop, window))
 
     def test_active_or_foreign_owned_popup_is_rejected(self):

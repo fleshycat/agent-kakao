@@ -97,9 +97,10 @@ def _shaped(api, window):
                  | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_DISABLED)
     if (not style & WS_POPUP or style & forbidden
             or not exstyle & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
+            or not exstyle & WS_EX_TOPMOST  # an alert stays on top; KakaoTalk's own pickers and tooltips need not
             or exstyle & (WS_EX_APPWINDOW | WS_EX_DLGMODALFRAME)
             or _input_class(window.cls)
-            or window.cls.casefold() in {"static", "tooltips_class32", "#32768"}
+            or window.cls.casefold() in {"static", "tooltips_class32", "#32768", "eva_menu"}
             or api.foreground() == window.hwnd):
         return False
     if window.owner:

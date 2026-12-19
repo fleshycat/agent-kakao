@@ -99,13 +99,16 @@ class Dedup:
 
 @contextmanager
 def _signals():
-    stopping = False
+    stopped_at = None
 
     def stop(signum, frame):
-        nonlocal stopping
-        if stopping:
+        # A second signal during the shutdown is ignored, but only for two seconds: ctypes swallows an exception
+        # raised while a native callback runs, and the next Ctrl-C must then still stop the listener.
+        nonlocal stopped_at
+        now = time.monotonic()
+        if stopped_at is not None and now - stopped_at < 2:
             return
-        stopping = True
+        stopped_at = now
         raise KeyboardInterrupt
 
     previous = {}

@@ -75,6 +75,7 @@ NEEDS = {  # capability preflight: `<command> --help` must mention each of these
 SKIPS = {
     "login": "needs a private terminal and the user's OS credential store outside the scratch home",
     "login --submit": "a real login could sign another computer out",
+    "login --stdin": "would replace the account saved in the user's OS credential store",
     **{f"{cmd} --background-only": "needs a second macOS Space, or on Windows another app in front, and an observer for focus changes (docs/LIVE_TESTS.md)"
        for cmd in ("send", "reply", "react")},
     "leave": "destructive: leaves a room for good",

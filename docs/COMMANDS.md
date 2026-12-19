@@ -483,11 +483,12 @@ agent-kakao init
 ### login
 
 ```text
-agent-kakao login <action> [--submit]
+agent-kakao login <action> [--submit] [--stdin]
 ```
 
 - `action`: save from terminal prompts (the password stays hidden), fill now, wait for a login form and fill once, or forget
 - `--submit`: with fill or wait, press Login once. Another PC may be signed out
+- `--stdin`: with save, read the account from the first line of stdin and the password from the second, instead of asking in a terminal
 
 ### add
 

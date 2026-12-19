@@ -31,12 +31,12 @@ def backend():
     return mock
 
 
-def command(c, api, *args, terminal=True):
+def command(c, api, *args, terminal=True, stdin=""):
     stderr = io.StringIO()
     with (contextlib.redirect_stderr(stderr), patch.object(cli, "Bridge", return_value=c.b),
           patch.object(login, "_backend", return_value=api),
           patch.object(login, "_interactive", return_value=terminal and args[:1] != ("save",))):
-        rc, text = capture(lambda: cli.main(["login", *args]))
+        rc, text = capture(lambda: cli.main(["login", *args]), stdin)
     output = text + stderr.getvalue()
     assert USER not in output and PASSWORD not in output
     for file in c.tmp.rglob("*"):
@@ -98,6 +98,20 @@ def test_fill_and_wait_run_without_a_terminal_but_save_does_not():
             assert command(c, backend(), *args, terminal=False)["filled"]
         api = backend()
         assert command(c, api, "save", terminal=False)["code"] == "terminal_required" and not api.mock_calls
+
+
+def test_save_from_stdin_takes_two_lines_and_never_arguments():
+    with room({}) as c:
+        for piped in (f"{USER}\n{PASSWORD}", f" {USER} \r\n{PASSWORD}\r\n", f"{USER}\n{PASSWORD}\n"):
+            api = backend()
+            assert command(c, api, "save", "--stdin", stdin=piped) == {"saved": True}
+            api.save.assert_called_once_with(BLOB)  # the password keeps its own spaces
+        api = backend()
+        for piped in ("", USER, f"{USER}\n", f"\n{PASSWORD}", f"{USER}\n{PASSWORD}\nmore"):
+            assert command(c, api, "save", "--stdin", stdin=piped)["code"] == "invalid_credentials"
+        for args in [("fill", "--stdin"), ("forget", "--stdin"), ("save", "--stdin", PASSWORD)]:
+            assert command(c, api, *args, stdin=f"{USER}\n{PASSWORD}")["code"] == "invalid_args"
+        assert not api.mock_calls
 
 
 def test_keychain_round_trip_on_a_macos_ci_runner():

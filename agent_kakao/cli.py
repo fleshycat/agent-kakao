@@ -862,6 +862,8 @@ def parser():
     p.add_argument("action", choices=login.ACTIONS,
                    help="save from terminal prompts (the password stays hidden), fill now, wait for a login form and fill once, or forget")
     p.add_argument("--submit", action="store_true", help="with fill or wait, press Login once. Another PC may be signed out")
+    p.add_argument("--stdin", action="store_true", help="with save, read the account from the first line of stdin and the "
+                                                         "password from the second, instead of asking in a terminal")
     p = sub.add_parser("autoreply", help="answer matching messages with a hook's reply (approval on by default)")
     p.add_argument("--rooms", required=True, help="comma-separated aliases to answer in")
     p.add_argument("--hook", required=True, help="command that gets the event JSON on stdin and prints the reply")
@@ -908,6 +910,8 @@ def main(argv=None):
     args = cli_parser.parse_args(argv)
     if args.cmd == "login" and args.submit and args.action not in ("fill", "wait"):
         cli_parser.error("--submit requires login fill or login wait")
+    if args.cmd == "login" and args.stdin and args.action != "save":
+        cli_parser.error("--stdin requires login save")
     bridge = Bridge(data=DATA, config=CONFIG)
     if args.cmd == "mcp":
         try:
@@ -921,7 +925,7 @@ def main(argv=None):
     if args.cmd == "watch" and args.ndjson:
         sys.stdout.reconfigure(newline="\n")
         sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
-    if a.get("stdin"):
+    if a.get("stdin") and args.cmd != "login":  # login reads its own stdin: an account never becomes a["text"]
         if a.get("text") is not None:
             parser().error("give the text or --stdin, not both")
         sys.stdin.reconfigure(encoding="utf-8")
@@ -932,7 +936,7 @@ def main(argv=None):
         "allow-any": lambda: bridge.allow_any(read=not args.off, send=args.send and not args.off),
         "reset": lambda: bridge.reset(),
         "init": lambda: init(bridge),
-        "login": lambda: login.run(bridge, args.action, args.submit),
+        "login": lambda: login.run(bridge, args.action, args.submit, args.stdin),
         "flush": lambda: bridge.flush(),
         "leave": lambda: (bridge.leave_channel(args.alias, args.yes, args.full_backup) if args.channel
                           else bridge.leave(args.alias, args.yes, args.full_backup)),

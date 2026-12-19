@@ -8,7 +8,7 @@ from .errors import KakaoError
 ACTIONS = ("save", "fill", "wait", "forget")
 ERRORS = {
     "unsupported_platform": "login autofill requires Windows or macOS",
-    "terminal_required": "run login save in a private terminal that can hide the password",
+    "terminal_required": "run login save in a terminal that can hide the password, or pipe two lines to login save --stdin",
     "login_cancelled": "login command cancelled",
     "invalid_credentials": "enter a nonempty account and password without control characters",
     "credentials_missing": "run agent-kakao login save in a private terminal first",
@@ -67,6 +67,16 @@ def _prompt():
     return (account + "\0" + password).encode("utf-8")
 
 
+def _piped():
+    """login save --stdin: the account on the first line and the password on the second, for a script, a password
+    manager or an agent. Never arguments, which other programs can list."""
+    sys.stdin.reconfigure(encoding="utf-8")  # a pipe: the console code page would garble a password that is not ASCII
+    account, _, password = sys.stdin.read().partition("\n")
+    account, password = account.strip(), password.removesuffix("\n").removesuffix("\r")
+    _validate(account, password)
+    return (account + "\0" + password).encode("utf-8")
+
+
 def _fill(backend, form, submit):
     pid, _, user_field, password_field = form
     if not backend.verified(pid):
@@ -102,13 +112,13 @@ def _fill(backend, form, submit):
     return {"filled": True, "submitted": submit, "signed_in": None}
 
 
-def run(bridge, action, submit=False):
+def run(bridge, action, submit=False, stdin=False):
     """Wait only before accessing the vault. Never retry a write or hold the UI lock between polls."""
     error = "credential_store"
     try:
         backend = _backend()
         if action == "save":
-            backend.save(_prompt())
+            backend.save(_piped() if stdin else _prompt())
             return {"saved": True}
         if action == "forget":
             return {"removed": backend.forget()}

@@ -185,7 +185,7 @@ An agent with shell access can run the CLI and change configuration files. The `
 
 ### Check the connection
 
-1. On macOS, check that this MCP client is allowed under System Settings → Privacy & Security → Accessibility. Otherwise `kakao_read` fails with `no_accessibility`.
+1. On macOS, if `kakao_read` fails with `no_accessibility`, enable this client in Accessibility as in step 1.
 2. Restart your client.
 3. Check that the tool list has `kakao_read` and does not have `kakao_send`.
 4. Ask something like this. The messages are made up.

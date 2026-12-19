@@ -40,7 +40,7 @@ The switches live in the [configuration](CONFIGURATION.en.md#settings). Check th
 - The same text to the same room within a minute is refused (`duplicate_send`). Reuse one `--op-id` for one operation to avoid double sends.
 - Two unconfirmed sends in a row stop all sending until a person runs `agent-kakao reset`.
 - Drafts are never overwritten.
-- Edit and delete work only while the room's last message is the one agent-kakao sent or edited last. They never touch messages you wrote yourself, even in your own chat.
+- Edit and delete work only while the room's last message is the one agent-kakao sent or edited last. They do not touch messages you wrote yourself, even in your own chat. One exception: if you type the same text by hand in the same minute, that message can pass as the one agent-kakao sent.
 - Every send, edit and delete is read back from the room.
 - **On `sent: "unknown"`, do not resend.** It may have gone through. Check KakaoTalk, or run `agent-kakao send-result <op-id>` if you gave `--op-id`.
 - CLI and MCP processes share a lock, so only one action runs at a time.

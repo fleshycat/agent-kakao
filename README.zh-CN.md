@@ -187,7 +187,7 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 
 ### 检查连接
 
-1. 在 macOS 上，确认“系统设置”→“隐私与安全性”→“辅助功能”中已允许此 MCP 客户端。否则 `kakao_read` 会以 `no_accessibility` 失败。
+1. 在 macOS 上，如果 `kakao_read` 以 `no_accessibility` 失败，请像第 1 步那样在“辅助功能”中启用此客户端。
 2. 重启客户端。
 3. 确认工具列表中有 `kakao_read`，没有 `kakao_send`。
 4. 试着这样问。以下消息均为虚构。

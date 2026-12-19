@@ -189,7 +189,7 @@ Use agent-kakao for KakaoTalk. Before the first use, run agent-kakao skills get 
 
 ### 接続を確認する
 
-1. macOS では、システム設定 → プライバシーとセキュリティ → アクセシビリティでこの MCP クライアントが許可されていることを確認します。許可されていないと、`kakao_read` は `no_accessibility` で失敗します。
+1. macOS で `kakao_read` が `no_accessibility` で失敗する場合は、手順 1 と同じくアクセシビリティでこのクライアントを有効にします。
 2. クライアントを再起動します。
 3. ツール一覧に `kakao_read` があり、`kakao_send` がないことを確認します。
 4. 次のように聞いてみます。メッセージは架空のものです。

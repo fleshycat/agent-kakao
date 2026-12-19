@@ -185,7 +185,7 @@ npx skills add https://github.com/seunggabi/agent-kakao --skill agent-kakao
 
 ### 연결 확인
 
-1. macOS에서는 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에 이 MCP 클라이언트가 허용돼 있는지 확인합니다. 없으면 `kakao_read`가 `no_accessibility`로 실패합니다.
+1. macOS에서 `kakao_read`가 `no_accessibility`로 실패하면 1단계처럼 손쉬운 사용에서 이 클라이언트를 켭니다.
 2. 클라이언트를 다시 시작합니다.
 3. 도구 목록에 `kakao_read`가 있고 `kakao_send`가 없는지 확인합니다.
 4. 아래처럼 물어봅니다. 대화 내용은 지어낸 예시입니다.

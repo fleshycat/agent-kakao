@@ -187,7 +187,7 @@ agent ที่เข้าถึง shell ได้สามารถรัน 
 
 ### ตรวจการเชื่อมต่อ
 
-1. บน macOS โปรดตรวจว่า MCP client นี้ได้รับอนุญาตใน System Settings → Privacy & Security → Accessibility แล้ว มิฉะนั้น `kakao_read` จะล้มเหลวด้วย `no_accessibility`
+1. บน macOS หาก `kakao_read` ล้มเหลวด้วย `no_accessibility` ให้เปิดสิทธิ์ Accessibility ให้ client นี้เหมือนในขั้นตอนที่ 1
 2. รีสตาร์ต client ของคุณ
 3. ตรวจว่ารายการเครื่องมือมี `kakao_read` และไม่มี `kakao_send`
 4. ลองถามแบบนี้ ข้อความในตัวอย่างเป็นข้อความสมมติ

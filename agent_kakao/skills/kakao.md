@@ -146,6 +146,8 @@ These are not MCP tools. Do not run them unless the user asks in their own words
 - `autoreply`, `run`, `flush`: send without a new request for each message (hook replies, queued and scheduled messages).
 - `mcp`: starts the MCP server.
 
+When KakaoTalk is signed out (`kakao_not_running`), run `agent-kakao login fill --submit` to sign back in with the account the user saved, or `login wait --submit` to do it when the login form appears. It can sign another computer out. `submitted: true` means Login was pressed once: check with `status`. `login save` asks in the user's terminal, which keeps the password out of this conversation: suggest that first. If the user gives you the account to save, pipe two lines (account, then password) to `login save --stdin`, never as arguments, and do not repeat either value afterwards.
+
 If you have a shell, still never run `leave` or `leave-channels` unless the user named the rooms, or confirmed the list from `leave-channels --older-than N --preview` (which leaves nothing).
 
 ## Errors

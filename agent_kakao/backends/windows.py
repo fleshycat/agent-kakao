@@ -30,6 +30,41 @@ APPROVE_TIMEOUT_MS = 120_000
 SEND_TIMEOUT_MS = 15_000  # a slow PC may take seconds to open a room; a window that answers takes milliseconds
 
 
+def signer(exe):
+    """(Authenticode status, signer subject) of a file, through PowerShell. The path goes in an environment variable
+    (arguments after -Command are appended to the script text, not passed as $args) and the script goes base64-encoded,
+    so no quoting of the command line can change it."""
+    import base64
+    import subprocess
+    script = ("$s = Get-AuthenticodeSignature -LiteralPath $env:AGENT_KAKAO_EXE; "
+              "[Console]::Out.Write([string]$s.Status + '|' + [string]$s.SignerCertificate.Subject)")
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    # Started from PowerShell 7, the inherited PSModulePath points Windows PowerShell 5.1 at modules it cannot load
+    # (Get-AuthenticodeSignature then fails); without it, powershell.exe uses its own default.
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+    powershell = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell",
+                              "v1.0", "powershell.exe")
+    try:
+        out = subprocess.run([powershell, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+                             capture_output=True, timeout=30, env={**env, "AGENT_KAKAO_EXE": str(exe)})
+    except (OSError, subprocess.TimeoutExpired):
+        return "", ""
+    status, _, subject = out.stdout.decode("utf-8", "replace").strip().partition("|")
+    return status, subject
+
+
+def is_console(stream):
+    """True when a stream really reads a console. isatty() is also true for NUL, the usual stdin of a program started
+    by an agent or a script, where getpass would wait forever for a key nobody can press."""
+    import msvcrt
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GetConsoleMode.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
+    try:
+        return bool(k.GetConsoleMode(msvcrt.get_osfhandle(stream.fileno()), ctypes.byref(w.DWORD())))
+    except (OSError, ValueError):  # no descriptor, or a closed one
+        return False
+
+
 class Win32:
     WM_SETTEXT, WM_GETTEXT, WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP = 0x000C, 0x000D, 0x000E, 0x0100, 0x0101
     VK_RETURN, VK_CONTROL, CF_UNICODETEXT = 0x0D, 0x11, 13
@@ -109,13 +144,17 @@ class Win32:
     def kakao_exe(self):
         """Full path of the running KakaoTalk.exe, or None."""
         main = next((h for t in MAIN_TITLES if (h := self.u.FindWindowW(CHAT_CLASS, t))), None)
-        if not main:
-            return None
+        return self.process_exe(self.window_pid(main)) if main else None
+
+    def window_pid(self, hwnd):
         pid = w.DWORD()
-        self.u.GetWindowThreadProcessId(main, ctypes.byref(pid))
+        self.u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return pid.value
+
+    def process_exe(self, pid):
         self.k.OpenProcess.restype = w.HANDLE
         self.k.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
-        process = self.k.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+        process = self.k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if not process:
             return None
         try:
@@ -124,6 +163,7 @@ class Win32:
             if not self.k.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)):
                 return None
         finally:
+            self.k.CloseHandle.argtypes = [w.HANDLE]
             self.k.CloseHandle(process)
         return path.value
 
@@ -524,10 +564,7 @@ class Win32:
             self._bg["guard"]()  # settings may have changed while waiting for a menu
 
     def _same_process(self, a, b):
-        pa, pb = w.DWORD(), w.DWORD()
-        self.u.GetWindowThreadProcessId(a, ctypes.byref(pa))
-        self.u.GetWindowThreadProcessId(b, ctypes.byref(pb))
-        return pa.value == pb.value
+        return self.window_pid(a) == self.window_pid(b)
 
     @contextlib.contextmanager
     def background_chat(self, title, guard=None):

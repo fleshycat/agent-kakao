@@ -81,6 +81,7 @@ class _Libs:
                 (CF, "CFGetTypeID", c_ulong, [P]),
                 (CF, "CFEqual", c_ubyte, [P, P]), (CF, "CFHash", c_ulong, [P]),
                 (CF, "CFCopyTypeIDDescription", P, [c_ulong]),
+                (CF, "CFDataCreate", P, [P, c_char_p, c_long]),
                 (CF, "CFStringGetTypeID", c_ulong, []), (CF, "CFStringGetLength", c_long, [P]),
                 (CF, "CFStringCreateWithBytes", P, [P, c_char_p, c_long, c_uint32, c_ubyte]),
                 (CF, "CFStringGetCharacters", None, [P, CFRange, P]),
@@ -159,7 +160,7 @@ def _cfstr(text):
 
 
 def _cf(value):
-    """A new CF object for a Python value (caller releases): str, bool, int, float, list/tuple, dict, Element (the
+    """A new CF object for a Python value (caller releases): str, bytes, bool, int, float, list/tuple, dict, Element (the
     same AXUIElement, retained once more, e.g. inside a list for AXSelectedChildren)."""
     L = _lib()
     if isinstance(value, Element):
@@ -170,6 +171,8 @@ def _cf(value):
         return L.CF.CFRetain(L.true if value else L.false)
     if isinstance(value, str):
         return _cfstr(value)
+    if isinstance(value, bytes):
+        return _made(L.CF.CFDataCreate(None, value, len(value)), "CFDataCreate")
     if isinstance(value, int):
         if not INT64_MIN <= value <= INT64_MAX:  # c_int64 would wrap silently
             raise OverflowError(f"{value} does not fit a 64-bit CFNumber")

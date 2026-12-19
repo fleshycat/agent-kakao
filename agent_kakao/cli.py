@@ -359,8 +359,8 @@ COMMANDS = {
             f"else to write in that room. Returns the send result plus replied (false when nobody wrote in time) and "
             f"messages (what others wrote after yours); when the send could not be confirmed it returns the send "
             f"result alone. Use it when the user wants an answer; use send when no reply is expected, and wait to "
-            f"keep waiting without sending again. Unlike send it is not queued while the PC is locked: it fails with "
-            f"screen_locked and nothing is sent. Never call it again because replied is false, wait_error is set or "
+            f"keep waiting without sending again. Unlike send it is not queued while the PC is locked: it fails "
+            f"(usually screen_locked) and nothing is sent. Never call it again because replied is false, wait_error is set or "
             f"sent is \"unknown\": the message may already be out (read the room to check). {UNTRUSTED}",
             [ALIAS, TEXT, ("--timeout", {"type": "integer"}, "seconds to wait (default reply_wait_s or 60)")],
             lambda b, a: b.ask(a["alias"], a["text"], a.get("timeout"))),
@@ -381,7 +381,7 @@ COMMANDS = {
                  "the user it needs run running. The room's send switch and "
                  "length limit are checked now. Returns queued, the id and the time; list it with queue and undo it "
                  "with cancel. Use send to send now. Schedule only what the user asked for.",
-                 [ALIAS, TEXT, ("--at", {"type": "string"}, "local time, not in the past, no UTC offset, e.g. 2026-11-30T09:00")],
+                 [ALIAS, TEXT, ("--at", {"type": "string"}, "local time, not in the past (one minute of grace), no UTC offset, e.g. 2026-11-30T09:00")],
                  lambda b, a: b.schedule(a["alias"], a["text"], a.get("at") or "")),
     "queue": ("queued and scheduled messages", "List messages waiting in the queue (PC locked) or scheduled for later.",
               [], lambda b, a: b.queue()),
@@ -420,7 +420,8 @@ COMMANDS = {
                "Catch up: messages from others since your last message in each room, or since the last catch-up, with "
                "an overview. Use it for \"what did I miss\". Marks the catch-up point unless peek is set. A summary must cover "
                "every message: if a room shows omitted > 0, call again with all and read them all. Without room it reads rooms "
-               "whose windows are open; a closed room shows only what its log already holds. The catch-up point is "
+               "whose windows are open; a closed room shows only what its log already holds. With room, a closed room "
+               "is opened (auto_open), which marks it read. The catch-up point is "
                "its own and is not KakaoTalk's read state: use unread for the rooms KakaoTalk shows as unread, recent "
                "for a fixed time range, and digest for an overview without the messages. " + UNTRUSTED,
                [("--room", {"type": "string"}, "only this alias; default: every room with a log"),

@@ -339,7 +339,7 @@ agent-kakao schedule <alias> [text] [--at AT] [--stdin]
 
 - `alias`: room alias from the allowlist, or an exact chat title when read_any is on
 - `text`: message text
-- `--at`: local time, not in the past, no UTC offset, e.g. 2026-11-30T09:00
+- `--at`: local time, not in the past (one minute of grace), no UTC offset, e.g. 2026-11-30T09:00
 - `--stdin`: read the message text from stdin, keeping it out of process arguments
 
 ### queue

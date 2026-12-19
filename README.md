@@ -15,6 +15,7 @@ AI 에이전트가 윈도우 PC나 맥(macOS)의 카카오톡으로 허용한 �
 > **비공식 도구입니다.** 카카오가 만들거나 보증한 도구가 아닙니다. 카카오톡 자동화는 약관 위반으로 보여 계정이 제한될 수 있습니다. 본인 계정에서, 사람 속도로, 본인 책임하에 씁니다. 먼저 [책임 있는 사용](#책임-있는-사용)을 읽어 주세요.
 
 - English: [README.en.md](README.en.md)
+- **리눅스에서 Wine 카카오톡을 쓰는 경우** [채팅방을 열지 않고 팝업 감지하기](docs/WINE.md)를 참고하세요. 이 소스의 실험 기능입니다.
 - 모든 명령과 옵션, MCP 도구 이름: [docs/COMMANDS.md](docs/COMMANDS.md) (코드에서 생성합니다)
 
 ## 예시
@@ -36,7 +37,7 @@ agent-kakao read family -n 20
 }
 ```
 
-모든 명령은 이런 JSON 한 덩어리를 출력합니다. 성공하면 `"ok": true`와 `data`가 나옵니다. 실패하면 `error`에 `code`, `message`, `retry`(`safe`, `wait`, `no`)가 나옵니다. 각 값의 뜻은 [문제 해결](#문제-해결)에 있습니다.
+대부분의 명령은 이런 JSON 한 덩어리를 출력합니다. 성공하면 `"ok": true`와 `data`가 나옵니다. 실패하면 `error`에 `code`, `message`, `retry`(`safe`, `wait`, `no`)가 나옵니다. 각 값의 뜻은 [문제 해결](#문제-해결)에 있습니다. `listen`과 `watch --ndjson`은 이벤트마다 JSON 한 줄을 출력합니다.
 
 종료 코드는 0 성공, 1 오류, 2 잘못된 인자입니다. PowerShell에서 `@`로 시작하는 값은 따옴표로 감쌉니다.
 
@@ -49,7 +50,7 @@ agent-kakao read family -n 20
 | 방 목록과 대화상대(macOS) | `folders`(채팅방 폴더와 안 읽은 수), `rooms --folder 안읽음`(그 폴더의 방, 열지 않고), `members`(단체방 대화상대와 방장·부방장) |
 | 검색과 로그 | `search`(`--rank`로 BM25), `stats`, `export`(Markdown, JSONL), `style`(그 방에서 내 말투) |
 | 보내기 | `send`(`--dry-run`, `--op-id`), `send-file`, `ask`, `wait`, `reply`·`react`, `edit`, `unsend`, `schedule`, 잠금 중 대기열 |
-| 자동화 | `watch`(키워드, hook 명령, NDJSON·webhook 실시간 피드, `--since-last`), `autoreply`(규칙에 맞으면 hook이 답을 씀, 기본 승인) |
+| 자동화 | [`listen`](docs/WINE.md)(리눅스 X11·Win32 팝업 신호), `watch`(키워드, hook 명령, NDJSON·webhook 실시간 피드, `--since-last`), `autoreply`(규칙에 맞으면 hook이 답을 씀, 기본 승인) |
 | 사진과 파일 | `files`(카톡이 저장한 파일), `screenshot`, `photo`(둘 다 `--ocr`로 글자 인식), `ocr` |
 | 방 정리 | `room`(대화 목록에서 읽음·알림·고정·숨김), `leave`, `leave-channels`(실험 기능: 오래된 채널 방) |
 | 점검 | `status`, `doctor`, `selftest`, `reset`, `self-update` |

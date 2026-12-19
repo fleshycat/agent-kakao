@@ -227,7 +227,7 @@ class Webhook:
             request = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
             try:
                 with self.opener.open(request, timeout=self.timeout) as response:
-                    response.read()
+                    response.read(65536)  # the answer is not used; never buffer a huge one
                 self.delivered += 1
                 return True
             except urllib.error.HTTPError as e:

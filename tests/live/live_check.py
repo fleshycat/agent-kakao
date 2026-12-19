@@ -73,6 +73,8 @@ NEEDS = {  # capability preflight: `<command> --help` must mention each of these
 # Everything the CLI offers that this suite does not run, and why. --self-check fails when a command or option of
 # agent_kakao/cli.py is neither covered by a step nor listed here.
 SKIPS = {
+    **{f"listen{flag}": "separate passive popup test with an isolated Wine desktop (docs/WINE.md)"
+       for flag in ("", " --source", " --duration", " --webhook")},
     "login": "needs a private terminal and the user's OS credential store outside the scratch home",
     "login --submit": "a real login could sign another computer out",
     "login --stdin": "would replace the account saved in the user's OS credential store",

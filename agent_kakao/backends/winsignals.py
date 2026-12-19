@@ -90,7 +90,7 @@ def _candidate(api, window):
 
 def _on_top(window):
     """An alert stays on top; KakaoTalk's own pickers and tooltips need not. Asked only once the window has its
-    full size: whether the style is already there while it is 0 px high has not been measured."""
+    full size, and waited for a moment: whether the style is there from the first event has not been measured."""
     return bool(window.exstyle & WS_EX_TOPMOST)
 
 
@@ -356,10 +356,9 @@ def events(*, duration=None):
                 del unrolling[key]
             elif _size(window) != size:
                 unrolling[key] = identity, _size(window), now, until
-            elif _sized(window) and now - since >= _POLL:
+            elif _sized(window) and _on_top(window) and now - since >= _POLL:
                 del unrolling[key]
-                if _on_top(window):
-                    yield key, window
+                yield key, window
 
     try:
         sync()
@@ -391,12 +390,12 @@ def events(*, duration=None):
                 if (key in seen or key in unrolling or window is None or window.pid != pid
                         or api.identity(pid) != identity or not _shaped(api, window)):
                     continue
-                if _unrolling(window):
+                if _unrolling(window) or _sized(window) and not _on_top(window):  # may still get its style
                     if len(unrolling) < _MAX_EVENTS:
                         shown = time.monotonic()
                         unrolling[key] = identity, _size(window), shown, shown + _SETTLE
                     continue
-                if not _sized(window) or not _on_top(window):
+                if not _sized(window):
                     continue
                 found = signal(key, window)
                 if time.monotonic() < deadline:

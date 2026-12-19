@@ -202,7 +202,8 @@ class ListenChecks(unittest.TestCase):
 
     def test_a_repeated_signal_is_ignored_for_two_seconds_only(self):
         """Shutdown is not interrupted by an impatient second Ctrl-C, but a Ctrl-C that was lost can be repeated."""
-        with listen._signals(), patch.object(listen.time, "monotonic", side_effect=[10.0, 11.9, 12.1]):
+        clock = iter([10.0, 11.9, 12.1])  # a stand-in module: the real time.monotonic stays as it is for other threads
+        with patch.object(listen, "time", type("Clock", (), {"monotonic": staticmethod(lambda: next(clock))})), listen._signals():
             stop = signal.getsignal(signal.SIGINT)
             self.assertRaises(KeyboardInterrupt, stop, signal.SIGINT, None)
             stop(signal.SIGINT, None)  # 1.9 s later: ignored

@@ -190,6 +190,16 @@ class Signals(unittest.TestCase):
         self.assertEqual([event["kind"] for event in result], ["status", "popup"])
         self.assertEqual((result[1]["width"], result[1]["height"]), (310, 138))
 
+    def test_popup_is_reported_when_it_is_put_on_top_shortly_after_it_shows_and_never_otherwise(self):
+        plain = win.WS_EX_NOACTIVATE | win.WS_EX_TOOLWINDOW
+        for later, expected in ((popup(), ["status", "popup"]), (popup(exstyle=plain), ["status"])):
+            with self.subTest(expected=expected):
+                self.clock.now = 0
+                self.desktop.windows[100] = popup(exstyle=plain)
+                self.desktop.at(0.05, self.desktop.emit)
+                self.desktop.at(0.15, lambda: self.desktop.windows.__setitem__(100, later))
+                self.assertEqual([event["kind"] for event in self.run_events(duration=1.5)], expected)
+
     def test_alert_reused_after_a_hide_is_a_new_signal(self):
         self.unroll(0, 138)
         self.desktop.at(0.4, lambda: self.desktop.emit(win.EVENT_OBJECT_HIDE))

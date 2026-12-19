@@ -91,16 +91,13 @@ def test_save_requires_hidden_prompts_and_never_echoes_bad_arguments():
         assert not api.read.called and not api.find_form.called
 
 
-def test_fill_and_wait_need_a_person_at_a_terminal():
-    """An agent's shell has no console: chat text that talks an agent into `login wait --submit` gets nowhere."""
-    api = backend()
+def test_fill_and_wait_run_without_a_terminal_but_save_does_not():
+    """An agent or a scheduled task may fill and submit; only typing the account needs a person's terminal."""
     with room({}) as c:
-        for args in [("fill",), ("fill", "--submit"), ("wait",), ("wait", "--submit")]:
-            err = command(c, api, *args, terminal=False)
-            assert (err["code"], err["retry"]) == ("terminal_required", "no")
-        assert not api.mock_calls, "no window is looked for and the vault stays closed"
-        api.forget.return_value = False
-        assert command(c, api, "forget", terminal=False) == {"removed": False}
+        for args in [("fill",), ("fill", "--submit"), ("wait", "--submit")]:
+            assert command(c, backend(), *args, terminal=False)["filled"]
+        api = backend()
+        assert command(c, api, "save", terminal=False)["code"] == "terminal_required" and not api.mock_calls
 
 
 def test_keychain_round_trip_on_a_macos_ci_runner():

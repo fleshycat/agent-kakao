@@ -8,7 +8,7 @@ from .errors import KakaoError
 ACTIONS = ("save", "fill", "wait", "forget")
 ERRORS = {
     "unsupported_platform": "login autofill requires Windows or macOS",
-    "terminal_required": "run login commands yourself in a terminal; agents, scripts and pipes cannot use them",
+    "terminal_required": "run login save in a private terminal that can hide the password",
     "login_cancelled": "login command cancelled",
     "invalid_credentials": "enter a nonempty account and password without control characters",
     "credentials_missing": "run agent-kakao login save in a private terminal first",
@@ -113,11 +113,6 @@ def run(bridge, action, submit=False):
         if action == "forget":
             return {"removed": backend.forget()}
         error = "login_failed"
-        # The stored account signs this computer in and can sign another one out. An agent's or a script's shell has
-        # no console, so text an agent read in a chat cannot start it. A guard against accidents, not a boundary:
-        # whoever can run programs as this user can read the credential store directly.
-        if not _interactive():
-            raise KakaoError("terminal_required")
         while True:
             with bridge.lock():
                 form = backend.find_form()

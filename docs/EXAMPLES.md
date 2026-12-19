@@ -29,7 +29,7 @@ agent-kakao read family -n 20
 }
 ```
 
-대부분의 명령은 이런 JSON 한 덩어리를 출력합니다. 성공하면 `"ok": true`와 `data`가 나옵니다. 실패하면 `error`에 `code`, `message`, `retry`(`safe`, `wait`, `no`)가 나옵니다. 각 값의 뜻은 [문제 해결](TROUBLESHOOTING.md)에 있습니다. `watch --ndjson`은 이벤트마다 JSON 한 줄을 출력합니다.
+대부분의 명령은 이런 JSON 한 덩어리를 출력합니다. 성공하면 `"ok": true`와 `data`가 나옵니다. 실패하면 `error`에 `code`, `message`, `retry`(`safe`, `wait`, `no`)가 나옵니다. 각 값의 뜻은 [문제 해결](TROUBLESHOOTING.md)에 있습니다. `listen`과 `watch --ndjson`은 이벤트마다 JSON 한 줄을 출력합니다.
 
 종료 코드는 0 성공, 1 오류, 2 잘못된 인자입니다. PowerShell에서 `@`로 시작하는 값은 따옴표로 감쌉니다.
 

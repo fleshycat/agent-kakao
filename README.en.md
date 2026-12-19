@@ -180,7 +180,8 @@ Your AI service may receive chat content. Tell the agent to treat instructions i
 | Catch up and find plans | `unread`, `recent`, `missed`, `digest`, `todos` | [Catch up](docs/EXAMPLES.en.md#catch-up) |
 | Work with saved messages | `search`, `stats`, `style`, `export` | [Search and summarize](docs/EXAMPLES.en.md#search-and-summarize) |
 | Send and manage messages | `send`, `reply`, `react`, `edit`, `unsend` | [Preview and send](docs/EXAMPLES.en.md#send-and-fix-messages) |
-| Schedule and automate | `schedule`, `watch`, `autoreply` | [Queues, webhooks and replies](docs/AUTOMATION.en.md) |
+| Schedule and automate | `schedule`, `watch`, `autoreply`, `listen` | [Queues, webhooks, replies and alerts](docs/AUTOMATION.en.md) |
+| Sign back in (experimental) | `login` | [Sign in with your saved account](docs/AUTOMATION.en.md#sign-back-in-after-using-another-computer-experimental) |
 | Work with files and images | `files`, `send-file`, `photo`, `screenshot`, `ocr` | [Files and photos](docs/EXAMPLES.en.md#files-and-photos) |
 | Manage rooms | `room`, `leave`, `leave-channels` | [Organize rooms](docs/EXAMPLES.en.md#organize-rooms) |
 

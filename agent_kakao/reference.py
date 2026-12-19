@@ -11,9 +11,9 @@ CATEGORIES = [
                              "todos", "stats", "export", "style", "screenshot", "photo", "ocr", "files", "open-windows"]),
     ("Send and change", ["send", "send-result", "send-file", "ask", "wait", "reply", "react", "edit", "unsend", "schedule", "queue", "cancel",
                          "flush", "run"]),
-    ("Automate", ["watch", "autoreply"]),
+    ("Automate", ["listen", "watch", "autoreply"]),
     ("Organize rooms", ["room", "leave", "channels", "leave-channels"]),
-    ("Set up and health", ["init", "add", "remove", "allow-any", "safe-mode", "doctor", "selftest", "reset", "self-update", "skills", "mcp"]),
+    ("Set up and health", ["init", "login", "add", "remove", "allow-any", "safe-mode", "doctor", "selftest", "reset", "self-update", "skills", "mcp"]),
 ]
 
 
@@ -42,7 +42,8 @@ def build():
     missing = sorted(set(subs) - set(listed))
     lines = ["# Command reference", "",
              "Generated from the CLI by `python -m agent_kakao.reference`. Do not edit by hand.", "",
-             "Every command prints one JSON envelope. **MCP** shows the tool name when the command is also an MCP tool; "
+             "Commands print one JSON envelope, except `listen`: sanitized NDJSON events go to stdout and status, "
+             "errors and a final summary go to stderr. **MCP** shows the tool name when the command is also an MCP tool; "
              "CLI-only commands change the allowlist, run commands, or need a person watching.", ""]
     for title, names in CATEGORIES + ([("Other", missing)] if missing else []):
         lines += [f"## {title}", "", "| Command | MCP | What it does |", "|---|---|---|"]

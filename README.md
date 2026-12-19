@@ -180,7 +180,8 @@ MCP로 연결했다면 클라이언트를 다시 시작하고 도구 목록에�
 | 놓친 대화와 일정 | `unread`, `recent`, `missed`, `digest`, `todos` | [따라잡기](docs/EXAMPLES.md#따라잡기와-요약) |
 | 저장된 기록 활용 | `search`, `stats`, `style`, `export` | [검색과 로그](docs/EXAMPLES.md#검색과-로그) |
 | 메시지 전송과 관리 | `send`, `reply`, `react`, `edit`, `unsend` | [전송 전 확인](docs/EXAMPLES.md#전송-전-확인) |
-| 예약 및 자동화 | `schedule`, `watch`, `autoreply` | [예약, 웹훅, 자동 답장](docs/AUTOMATION.md) |
+| 예약 및 자동화 | `schedule`, `watch`, `autoreply`, `listen` | [예약, 웹훅, 자동 답장, 알림 감지](docs/AUTOMATION.md) |
+| 다시 로그인 (실험 기능) | `login` | [저장한 본인 계정으로 로그인](docs/AUTOMATION.md#다른-pc에서-로그인한-뒤-이-컴퓨터에서-다시-로그인하기-실험-기능) |
 | 파일과 이미지 | `files`, `send-file`, `photo`, `screenshot`, `ocr` | [사진과 파일](docs/EXAMPLES.md#사진과-파일) |
 | 방 관리 | `room`, `leave`, `leave-channels` | [방 정리](docs/EXAMPLES.md#방-정리) |
 
@@ -233,7 +234,7 @@ MCP로 연결했다면 클라이언트를 다시 시작하고 도구 목록에�
 | [설치](docs/INSTALLATION.md) | 설치 방식, 체크섬, 업데이트, 권한 |
 | [설정](docs/CONFIGURATION.md) | 방 별칭, `config.json`, MCP 설정과 기본값 변경 이력 |
 | [활용 예시](docs/EXAMPLES.md) | 자연어 요청, 명령어, JSON 응답 |
-| [자동화](docs/AUTOMATION.md) | 예약, 대기열, 이벤트 스트림, 웹훅 |
+| [자동화](docs/AUTOMATION.md) | 예약, 대기열, 이벤트 스트림, 웹훅, 알림 감지, 다시 로그인 |
 | [안전한 사용](docs/SAFETY.md) | 전송 제한, 승인, 개인 데이터 관리 |
 | [문제 해결](docs/TROUBLESHOOTING.md) | 오류 코드, 재시도, OS별 제약 |
 | [명령어 레퍼런스](docs/COMMANDS.md) | 모든 옵션과 MCP 도구 이름 |

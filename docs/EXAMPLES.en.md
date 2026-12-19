@@ -27,7 +27,7 @@ agent-kakao read family -n 20
 }
 ```
 
-Most commands print one JSON envelope like this, or an error with `code`, `message` and `retry` (`safe`, `wait` or `no`). Retry only when `retry` is `safe`; wait first when it is `wait`. Exit codes: 0 ok, 1 error envelope, 2 bad arguments. `watch --ndjson` prints one JSON object per event.
+Most commands print one JSON envelope like this, or an error with `code`, `message` and `retry` (`safe`, `wait` or `no`). Retry only when `retry` is `safe`; wait first when it is `wait`. Exit codes: 0 ok, 1 error envelope, 2 bad arguments. `listen` and `watch --ndjson` print one JSON object per event.
 
 `coverage` in the result gives the range read, what was cut off at the start (`truncated_before`), whether everything was read (`complete`) and why reading stopped (`stop_reason`). `read --offset --snapshot` pages back, and each message has `sender_source` and `text_exact` (false for OCR). On macOS a reply has `is_reply` and, when readable, `quote`; `read --with-quotes` recognizes drawn quotes from a window capture (`quote`, `quote_exact: false`, `reply_to`, or `quote_error`).
 

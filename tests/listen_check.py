@@ -207,6 +207,9 @@ class ListenChecks(unittest.TestCase):
             self.assertRaises(KeyboardInterrupt, stop, signal.SIGINT, None)
             stop(signal.SIGINT, None)  # 1.9 s later: ignored
             self.assertRaises(KeyboardInterrupt, stop, signal.SIGINT, None)  # 2.1 s after the first: stops again
+        with listen._signals() as closing:
+            closing()
+            signal.getsignal(signal.SIGINT)(signal.SIGINT, None)  # the summary is never cut off
 
     def test_signals_restore_handlers_close_generator_and_exit_cleanly(self):
         for number in (signal.SIGINT, signal.SIGTERM):
@@ -339,6 +342,24 @@ class ListenChecks(unittest.TestCase):
             self.assertEqual((exited.exception.code, out.getvalue()), (2, ""))
             self.assertEqual(lines(err.getvalue())[0]["code"], "invalid_args")
             self.assertNotIn(SECRET, err.getvalue())
+
+    @unittest.skipUnless(sys.platform == "darwin", "the real macOS answer")
+    def test_macos_refuses_listen_and_leaves_other_commands_alone(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as folder:
+            env = {**os.environ, "AGENT_KAKAO_HOME": str(Path(folder) / "absent"), "PYTHONPATH": str(root)}
+            def cli(*args):
+                return subprocess.run([sys.executable, "-m", "agent_kakao.cli", *args],
+                                      cwd=root, env=env, capture_output=True, timeout=20)
+            for args in (("listen", "--duration", "1"), ("listen", "--source", "win32"), ("listen", "--source", "x11")):
+                result = cli(*args)
+                self.assertEqual((result.returncode, result.stdout), (1, b""), args)
+                report = lines(result.stderr.decode("utf-8"))
+                self.assertEqual(report[0]["code"], "unsupported_source" if "--source" in args else "unsupported_platform")
+                self.assertEqual(report[-1]["ok"], False)
+            self.assertFalse(Path(folder, "absent").exists())
+            self.assertIn(b"listen", cli("--help").stdout)
+            self.assertEqual(json.loads(cli("send").stdout)["error"]["code"], "invalid_args")
 
     def test_subprocess_cli_rejects_nonfinite_duration_without_stdout_or_disk(self):
         root = Path(__file__).resolve().parents[1]

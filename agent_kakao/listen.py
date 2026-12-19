@@ -80,7 +80,8 @@ def _backend(source):
 
 
 class Dedup:
-    """Fixed-size, expiring hashes; raw backend keys and events are never retained."""
+    """Fixed-size, expiring hashes; raw backend keys and events are never retained.
+    Both backends already report each shown window once under a random key, so this only guards a backend that repeats one."""
 
     def __init__(self):
         self.seen = OrderedDict()
@@ -99,14 +100,14 @@ class Dedup:
 
 @contextmanager
 def _signals():
-    stopped_at = None
+    stopped_at, closing = None, []
 
     def stop(signum, frame):
         # A second signal during the shutdown is ignored, but only for two seconds: ctypes swallows an exception
         # raised while a native callback runs, and the next Ctrl-C must then still stop the listener.
         nonlocal stopped_at
         now = time.monotonic()
-        if stopped_at is not None and now - stopped_at < 2:
+        if closing or stopped_at is not None and now - stopped_at < 2:
             return
         stopped_at = now
         raise KeyboardInterrupt
@@ -117,7 +118,7 @@ def _signals():
             number = getattr(signal, name, None)
             if number is not None:
                 previous[number] = signal.signal(number, stop)
-        yield
+        yield lambda: closing.append(True)  # the shutdown is bounded; from here signals no longer cut it short
     finally:
         for number, handler in previous.items():
             signal.signal(number, handler)
@@ -138,11 +139,11 @@ def _check_webhook(url):
 
 def run(*, source="auto", duration=None, webhook=None, stdout=None, stderr=None):
     """Run a bounded-memory NDJSON listener, returning its CLI exit status. No events are saved."""
-    with _signals():
-        return _run(source=source, duration=duration, webhook=webhook, stdout=stdout, stderr=stderr)
+    with _signals() as closing:
+        return _run(source=source, duration=duration, webhook=webhook, stdout=stdout, stderr=stderr, closing=closing)
 
 
-def _run(*, source, duration, webhook, stdout, stderr):
+def _run(*, source, duration, webhook, stdout, stderr, closing):
     stdout, stderr = sys.stdout if stdout is None else stdout, sys.stderr if stderr is None else stderr
     selected, iterator, publisher = None, None, None
     emitted = dropped = duplicates = 0
@@ -225,6 +226,7 @@ def _run(*, source, duration, webhook, stdout, stderr):
         error("listen_failed")
         exit_code, stopped = 1, "error"
     finally:
+        closing()
         try:
             if iterator is not None and hasattr(iterator, "close"):
                 iterator.close()

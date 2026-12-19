@@ -12,7 +12,7 @@ installs `releases/latest`, and the site deploys from the release tag.
    `agent_kakao/__init__.py`, and `version` and `packages[0].version` in `server.json` (also the example JSON
    `"version"` in `docs/EXAMPLES.md` and `docs/EXAMPLES.en.md`).
 2. In the same change, point every install URL in every `README*.md` (six languages), `docs/INSTALLATION.md`,
-   `docs/INSTALLATION.en.md`, `site/index.html` and `site/en/index.html` at the new tag: `.../archive/refs/tags/vX.Y.Z.tar.gz` (pip, pipx, uvx) and
+   `docs/INSTALLATION.en.md`, every `site/*index.html` (six languages) at the new tag: `.../archive/refs/tags/vX.Y.Z.tar.gz` (pip, pipx, uvx) and
    `https://raw.githubusercontent.com/seunggabi/agent-kakao/vX.Y.Z/install.sh` (and `install.ps1`).
    `tests/docs_check.py` fails until all of them equal `pyproject.toml`, so neither can be forgotten.
    Update the version labels in every README.

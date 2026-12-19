@@ -62,7 +62,7 @@ print("agent-kakao docs check ok")
 # in pyproject.toml (so a version bump cannot forget them), and nothing installs or fetches the installer from main.
 tag = "v" + versions["pyproject.toml"]
 repo = "https://github.com/seunggabi/agent-kakao"
-install_pages = readmes + install_guides + ["site/index.html", "site/en/index.html"]
+install_pages = readmes + install_guides + ["site/index.html"] + [f"site/{code}/index.html" for code in ("en", "zh-CN", "ja", "ru", "th")]
 for page in install_pages:
     text = (ROOT / page).read_text("utf-8")
     archives = re.findall(re.escape(repo) + r"/archive/refs/tags/([^/\s\"&]+)\.tar\.gz", text)

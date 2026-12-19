@@ -116,6 +116,6 @@ fix(read): a long reply can still be expanded with full (#123)
 
 The homepage lives in [`site/`](site/) as plain HTML and CSS with no build step; open `site/index.html` in a browser to preview.
 
-- Change the Korean page (`site/index.html`) and the English page (`site/en/index.html`) together.
+- Change the Korean page (`site/index.html`) and the English page (`site/en/index.html`) together. The `zh-CN`, `ja`, `ru` and `th` pages follow the English page.
 - Every example on the site uses made-up rooms and messages.
 - `site/assets/og.png` is rendered from `site/assets/og.html` with a headless browser at 1200x630.

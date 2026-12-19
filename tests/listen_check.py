@@ -200,6 +200,14 @@ class ListenChecks(unittest.TestCase):
         self.assertEqual((rc, len(out), closed), (0, 1, [True]))
         self.assertEqual(err[-1]["stopped"], "duration")
 
+    def test_a_repeated_signal_is_ignored_for_two_seconds_only(self):
+        """Shutdown is not interrupted by an impatient second Ctrl-C, but a Ctrl-C that was lost can be repeated."""
+        with listen._signals(), patch.object(listen.time, "monotonic", side_effect=[10.0, 11.9, 12.1]):
+            stop = signal.getsignal(signal.SIGINT)
+            self.assertRaises(KeyboardInterrupt, stop, signal.SIGINT, None)
+            stop(signal.SIGINT, None)  # 1.9 s later: ignored
+            self.assertRaises(KeyboardInterrupt, stop, signal.SIGINT, None)  # 2.1 s after the first: stops again
+
     def test_signals_restore_handlers_close_generator_and_exit_cleanly(self):
         for number in (signal.SIGINT, signal.SIGTERM):
             previous = signal.getsignal(number)

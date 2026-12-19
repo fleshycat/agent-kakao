@@ -85,7 +85,13 @@ def _unrolling(window):
 
 
 def _candidate(api, window):
-    return _shaped(api, window) and _sized(window)
+    return _shaped(api, window) and _sized(window) and _on_top(window)
+
+
+def _on_top(window):
+    """An alert stays on top; KakaoTalk's own pickers and tooltips need not. Asked only once the window has its
+    full size: whether the style is already there while it is 0 px high has not been measured."""
+    return bool(window.exstyle & WS_EX_TOPMOST)
 
 
 def _shaped(api, window):
@@ -97,7 +103,6 @@ def _shaped(api, window):
                  | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_DISABLED)
     if (not style & WS_POPUP or style & forbidden
             or not exstyle & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
-            or not exstyle & WS_EX_TOPMOST  # an alert stays on top; KakaoTalk's own pickers and tooltips need not
             or exstyle & (WS_EX_APPWINDOW | WS_EX_DLGMODALFRAME)
             or _input_class(window.cls)
             or window.cls.casefold() in {"static", "tooltips_class32", "#32768", "eva_menu"}
@@ -220,8 +225,12 @@ class _Native:
 
     def attach(self, pid, receive):
         def callback(_hook, event, hwnd, obj, child, _thread, _stamp):
-            if hwnd and obj == OBJID_WINDOW and child == CHILDID_SELF:
-                receive(event, int(hwnd))
+            try:
+                if hwnd and obj == OBJID_WINDOW and child == CHILDID_SELF:
+                    receive(event, int(hwnd))
+            except KeyboardInterrupt:
+                # ctypes would print a traceback and drop a Ctrl-C that lands here; pump() raises it again.
+                self.interrupted = True
 
         callback = self.callback_type(callback)
         handles = []
@@ -290,6 +299,9 @@ class _Native:
                 return False
             self.u.TranslateMessage(ctypes.byref(message))
             self.u.DispatchMessageW(ctypes.byref(message))
+            if getattr(self, "interrupted", False):
+                self.interrupted = False
+                raise KeyboardInterrupt
         return True
 
 
@@ -341,7 +353,8 @@ def events(*, duration=None):
                 unrolling[key] = identity, _size(window), now, until
             elif _sized(window) and now - since >= _POLL:
                 del unrolling[key]
-                yield key, window
+                if _on_top(window):
+                    yield key, window
 
     try:
         sync()
@@ -378,7 +391,7 @@ def events(*, duration=None):
                         shown = time.monotonic()
                         unrolling[key] = identity, _size(window), shown, shown + _SETTLE
                     continue
-                if not _sized(window):
+                if not _sized(window) or not _on_top(window):
                     continue
                 found = signal(key, window)
                 if time.monotonic() < deadline:

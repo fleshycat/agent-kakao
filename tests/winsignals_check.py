@@ -470,6 +470,15 @@ class Native(unittest.TestCase):
             pointer._obj.message = 0x12
             return 1
 
+        def interrupted(*_):  # Ctrl-C lands while the hook callback runs
+            def stop(*_):
+                raise KeyboardInterrupt
+            native.callback_type = lambda fn: fn
+            native.u.SetWinEventHook = lambda *_: 1
+            native.attach(42, stop)[1](1, win.EVENT_OBJECT_SHOW, 100, 0, 0, 1, 1)
+
+        native.u.DispatchMessageW = interrupted
+        self.assertRaises(KeyboardInterrupt, native.pump, 0.01)
         native.u.PeekMessageW = quit_message
         self.assertFalse(native.pump(0.01))
         native.u.MsgWaitForMultipleObjectsEx = lambda *_: 0xFFFFFFFF
